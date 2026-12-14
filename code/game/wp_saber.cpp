@@ -2835,6 +2835,8 @@ static qboolean WP_SaberStillChopping( gentity_t *ent, gentity_t *victim )
 	return (qboolean)( since >= 0 && since <= SABER_FLOOR_CUT_TIME && WP_BodyIsDown( victim ) );
 }
 
+#define SABER_TOUCH_DEPTH 2.5f	//a graze shallower than this is only a touch
+
 //returns the cut this frame made it (CUT_NONE = nothing worse than the swing has already done)
 //and the health to take for it. *hitLocPtr may move to the limb, when that's where the solid cut is
 static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, float coreDepth, float limbDepth, int limbLoc, int *hitLocPtr, qboolean through, int *damage )
@@ -2886,6 +2888,11 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 	saberCut_t		cut;
 	if ( total < 0.5f )
 	{//only the part of the trace ahead of the blade touched them: it isn't there yet
+		if ( g_debugDamage->integer )
+		{
+			gi.Printf( "cut: %s on %d, no depth yet (torso %.1f limb %.1f): only the trace ahead of the blade touched\n",
+				attacker->NPC_type ? attacker->NPC_type : "player", v, s_depth[v][0], s_depth[v][1] );
+		}
 		return CUT_NONE;
 	}
 	if ( total < need )
@@ -2942,7 +2949,8 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 	{
 		const int stage = G_BossStageSize( victim );
 		//a shallow cut on the torso or head takes half; a limb cut a third (three wounds finish)
-		const float part = ( cut == CUT_GRAZE && !limb ) ? 2.0f : 3.0f;
+		//a touch (under SABER_TOUCH_DEPTH) takes a sixth, wherever it lands
+		const float part = ( cut == CUT_GRAZE && total < SABER_TOUCH_DEPTH ) ? 6.0f : ( ( cut == CUT_GRAZE && !limb ) ? 2.0f : 3.0f );
 		take = (int)ceil( ( stage ? stage : victim->max_health ) / part ) - s_dealt[v];
 	}
 	take = Q_max( 1, take );
@@ -4051,6 +4059,10 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float bladeDamage, int baseDFlags,
 							{//this frame added nothing to what the swing has already done
 								continue;
 							}
+							if ( cut == CUT_GRAZE )
+							{//a graze never takes anything off, even the graze that kills
+								dFlags &= ~DAMAGE_DISMEMBER;
+							}
 							if ( victim->NPC && ent->s.number == 0 )
 							{//g_debugBlock: every cut the player lands says why the guard wasn't there (before the flinch changes it)
 								WP_NoteGuardFail( victim, ent, WP_GuardState( victim, ent ) );
@@ -4796,6 +4808,10 @@ qboolean WP_SaberDamageEffects( trace_t *tr, const vec3_t start, float length, f
 				}
 			}
 
+			if ( WP_SaberRules() && hitEnt && hitEnt->client && distFromStart > length - s_traceExtra )
+			{//saber rules: the trace looks a little ahead of the blade; no sparks on a body it hasn't reached
+				hitEffect = 0;
+			}
 			//FIXME: play less if damage is less?
 			if ( !g_saberNoEffects )
 			{

@@ -7279,7 +7279,7 @@ Ghoul2 Insert End
 		gi.trace( &trace, rootOrigin, NULL, NULL, cent->gent->client->ps.saber[saberNum].blade[bladeNum].muzzlePoint, cent->currentState.number, CONTENTS_SOLID, (EG2_Collision)0, 0 );
 	}
 
-	if ( trace.fraction < 1.0f )
+	if ( trace.fraction < 1.0f && !WP_SaberRules() )//(saber rules: a hilt in a wall keeps its blade)
 	{
 		// Saber is on the other side of a wall
 		cent->gent->client->ps.saber[saberNum].blade[bladeNum].length = 0.1f;
@@ -7414,7 +7414,8 @@ Ghoul2 Insert End
 				VectorCopy( trace.endpos, client->ps.saber[saberNum].blade[bladeNum].trail.oldPos[i] );
 				VectorCopy( trace.plane.normal, client->ps.saber[saberNum].blade[bladeNum].trail.oldNormal[i] );
 
-				if ( !i && trace.contents&(CONTENTS_SOLID|CONTENTS_TERRAIN|CONTENTS_SHOTCLIP) )
+				if ( !i && trace.contents&(CONTENTS_SOLID|CONTENTS_TERRAIN|CONTENTS_SHOTCLIP)
+					&& !WP_SaberRules() )//JKEnhanced saber rules: a lightsaber goes into walls (marks only), it isn't cut short
 				{	//Now that we don't let the blade go through walls, we need to shorten the blade when it hits one
 					cent->gent->client->ps.saber[saberNum].blade[bladeNum].length = cent->gent->client->ps.saber[saberNum].blade[bladeNum].length * trace.fraction;//this will stop damage from going through walls
 					if ( cent->gent->client->ps.saber[saberNum].blade[bladeNum].length <= 0.1f )
