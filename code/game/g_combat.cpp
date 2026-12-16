@@ -5968,9 +5968,26 @@ static qboolean G_TryNonLethal( gentity_t *targ, gentity_t *attacker, int mod, i
 		return qfalse;
 	}
 	qboolean subduing = (qboolean)( (dflags&DAMAGE_NONLETHAL) != 0 );
-	if ( !subduing && mod == MOD_MELEE )
-	{//fists, kicks, the baton, a staff or stick: blunt
-		subduing = qtrue;
+	if ( !subduing && mod == MOD_MELEE && attacker && attacker->client )
+	{//fists, kicks, the baton, a staff or stick, a rifle butt: blunt
+	 //(JKEnhanced: not claws, bites and stomps - beasts and droids use MOD_MELEE too)
+		switch ( attacker->client->NPC_class )
+		{
+		case CLASS_RANCOR:
+		case CLASS_WAMPA:
+		case CLASS_HOWLER:
+		case CLASS_MINEMONSTER:
+		case CLASS_SAND_CREATURE:
+		case CLASS_INTERROGATOR:
+		case CLASS_VEHICLE:
+		case CLASS_ATST:
+		case CLASS_MARK1:
+		case CLASS_MARK2:
+			break;
+		default:
+			subduing = qtrue;
+			break;
+		}
 	}
 	if ( !subduing )
 	{

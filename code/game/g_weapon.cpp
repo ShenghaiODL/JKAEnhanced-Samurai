@@ -440,9 +440,6 @@ bool WP_MissileTargetHint(gentity_t* shooter, vec3_t start, vec3_t out)
 // (weapons.dat); NPCs differ only by their weapon skill and the difficulty damage scale.
 //---------------------------------------------------------
 extern cvar_t	*g_npcWeaponSkill;
-extern cvar_t	*g_npcDamageEasy;
-extern cvar_t	*g_npcDamageNormal;
-extern cvar_t	*g_npcDamageHard;
 extern cvar_t	*g_npcBoltSpeed;
 
 // Weapons driven by the shared profile: NPCs fire them at the weapon's real fireTime / burst

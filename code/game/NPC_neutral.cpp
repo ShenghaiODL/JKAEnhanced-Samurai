@@ -124,6 +124,69 @@ gentity_t *G_FindDownedAllyNear( gentity_t *npc, float radius )
 	return NULL;
 }
 
+//a revived trooper picks their dropped gun back up from beside them (within 128)
+static void G_ReviveRearm( gentity_t *npc )
+{
+	extern void ChangeWeapon( gentity_t *ent, int newWeapon );
+	extern void Add_Ammo( gentity_t *ent, int weapon, int count );
+	extern void G_CreateG2AttachedWeaponModel( gentity_t *ent, const char *psWeaponModel, int boltNum, int weaponNum );
+	extern void G_RemoveWeaponModels( gentity_t *ent );
+	gentity_t	*list[MAX_GENTITIES];
+	vec3_t		mins, maxs;
+	const float	radius = 128.0f;
+	for ( int k = 0; k < 3; k++ )
+	{
+		mins[k] = npc->currentOrigin[k] - radius;
+		maxs[k] = npc->currentOrigin[k] + radius;
+	}
+	const int	n = gi.EntitiesInBox( mins, maxs, list, MAX_GENTITIES );
+	gentity_t	*best = NULL;
+	float		bestDist = radius * radius;
+	for ( int k = 0; k < n; k++ )
+	{
+		gentity_t *e = list[k];
+		if ( !e->inuse || !e->item || e->item->giType != IT_WEAPON || e->item->giTag == WP_SABER
+			|| e->item->giTag <= WP_NONE || e->item->giTag >= WP_NUM_WEAPONS
+			|| !(e->flags&FL_DROPPED_ITEM) || (e->s.eFlags&EF_NODRAW) )
+		{
+			continue;
+		}
+		const float dist = DistanceSquared( e->currentOrigin, npc->currentOrigin );
+		if ( dist < bestDist )
+		{
+			best = e;
+			bestDist = dist;
+		}
+	}
+	if ( !best )
+	{
+		if ( npc->client->ps.weapon == WP_MELEE )
+		{
+			G_RemoveWeaponModels( npc );
+			ChangeWeapon( npc, WP_NONE );
+		}
+		if ( g_debugDamage && g_debugDamage->integer )
+		{
+			gi.Printf( "%s (%d) comes round with no gun beside them: goes looking for one\n", npc->NPC_type, npc->s.number );
+		}
+		return;
+	}
+	const int tag = best->item->giTag;
+	G_RemoveWeaponModels( npc );
+	npc->client->ps.weapons[tag] = 1;
+	npc->client->ps.weapon = tag;
+	npc->client->ps.weaponstate = WEAPON_RAISING;
+	ChangeWeapon( npc, tag );
+	G_CreateG2AttachedWeaponModel( npc, weaponData[tag].worldModel, npc->handRBolt, 0 );
+	Add_Ammo( npc, tag, best->count > 0 ? best->count : 50 );
+	npc->NPC->currentAmmo = npc->client->ps.ammo[weaponData[tag].ammoIndex];
+	if ( g_debugDamage && g_debugDamage->integer )
+	{
+		gi.Printf( "%s (%d) comes round and picks their %s back up\n", npc->NPC_type, npc->s.number, best->item->classname );
+	}
+	G_FreeEntity( best );
+}
+
 void G_ReviveNeutralized( gentity_t *npc, gentity_t *reviver )
 {
 	if ( !npc || !npc->client || !npc->NPC || npc->health <= 0 || npc->NPC->neutralState != NS_OUT_COLD )
@@ -167,11 +230,28 @@ void G_ReviveNeutralized( gentity_t *npc, gentity_t *reviver )
 	npc->painDebounceTime = level.time + npc->client->ps.torsoAnimTimer;//stay down until the getup plays out
 	npc->client->ps.weaponTime = npc->client->ps.torsoAnimTimer;
 
-	//groggy and worried: shaken nerve, and the fists until they find a gun
+	//a fresh look at the fight, not whatever they were doing when they went down
+	extern void AI_Brain_Reset( gentity_t *npc );
+	SaveNPCGlobals();//(the reviver is the one thinking: run the reset as the revived NPC so its action exits cleanly)
+	SetNPCGlobals( npc );
+	AI_Brain_Reset( npc );
+	RestoreNPCGlobals();
+
+	//groggy and worried: shaken nerve. They grab the gun they dropped if it's lying beside them;
+	//if not they stay empty-handed (WP_NONE), so the stock logic sends them looking for one
+	//(it only does that with no weapon at all: fists would stop it)
 	ni->nerveShock = Q_min( ni->nerveShock, -25 );
-	if ( npc->client->ps.weapon == WP_NONE && npc->client->ps.weapons[WP_MELEE] )
+	if ( ni->spawnWeapon == WP_NONE || ni->spawnWeapon == WP_MELEE )
+	{//a fist fighter: back on the fists
+		if ( npc->client->ps.weapon == WP_NONE && npc->client->ps.weapons[WP_MELEE] )
+		{
+			extern void ChangeWeapon( gentity_t *ent, int newWeapon );
+			ChangeWeapon( npc, WP_MELEE );
+		}
+	}
+	else if ( npc->client->ps.weapon == WP_NONE || npc->client->ps.weapon == WP_MELEE )
 	{
-		NPC_ChangeWeapon( WP_MELEE );
+		G_ReviveRearm( npc );
 	}
 
 	if ( g_debugDamage && g_debugDamage->integer )

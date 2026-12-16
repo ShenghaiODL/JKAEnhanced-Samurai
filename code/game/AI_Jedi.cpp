@@ -245,7 +245,21 @@ qboolean Jedi_StopKnockdown( gentity_t *self, gentity_t *pusher, const vec3_t pu
 		return qtrue;
 	}
 
-	if ( self->NPC && (self->NPC->aiFlags&NPCAI_BOSS_CHARACTER) )
+	const qboolean boss = (qboolean)( self->NPC && (self->NPC->aiFlags&NPCAI_BOSS_CHARACTER) );
+	if ( WP_SaberRules() )
+	{//saber rules: no dice. A kick or push only knocks down a lowered guard, so the fighter goes down;
+	//a boss keeps his feet with a roll (no wall-running flip out of it)
+		if ( d_saberCombat->integer )
+		{
+			gi.Printf( S_COLOR_CYAN "KNOCKDOWN" S_COLOR_WHITE " %s: %s\n", self->NPC_type,
+				boss ? "boss, rolls out of it" : "guard was down, he falls" );
+		}
+		if ( !boss )
+		{
+			return qfalse;
+		}
+	}
+	else if ( boss )
 	{//bosses always get out of a knockdown
 	}
 	else if ( Q_irand( 0, RANK_CAPTAIN+5 ) > self->NPC->rank )
@@ -255,7 +269,7 @@ qboolean Jedi_StopKnockdown( gentity_t *self, gentity_t *pusher, const vec3_t pu
 
 	vec3_t	pDir, fwd, right, ang = {0, self->currentAngles[YAW], 0};
 	float	fDot, rDot;
-	int		strafeTime = Q_irand( 1000, 2000 );
+	int		strafeTime = WP_SaberRules() ? 1500 : Q_irand( 1000, 2000 );
 
 	AngleVectors( ang, fwd, right, NULL );
 	VectorNormalize2( pushDir, pDir );
@@ -286,8 +300,11 @@ qboolean Jedi_StopKnockdown( gentity_t *self, gentity_t *pusher, const vec3_t pu
 		TIMER_Set( self, "strafeLeft", strafeTime );
 		TIMER_Set( self, "strafeRight", -1 );
 	}
-	G_AddEvent( self, EV_JUMP, 0 );
-	if ( !Q_irand( 0, 1 ) )
+	if ( !WP_SaberRules() )
+	{//(saber rules: roll with it, on the ground)
+		G_AddEvent( self, EV_JUMP, 0 );
+	}
+	if ( !WP_SaberRules() && !Q_irand( 0, 1 ) )
 	{//flip
 		self->client->ps.forceJumpCharge = 280;//FIXME: calc this intelligently?
 		ForceJump( self, &tempCmd );
@@ -1426,7 +1443,7 @@ static void Jedi_CombatDistance( int enemy_dist )
 	else if ( !TIMER_Done( NPC, "gripping" ) )
 	{//stopped gripping, clear timers just in case
 		TIMER_Set( NPC, "gripping", -level.time );
-		TIMER_Set( NPC, "attackDelay", Q_irand( 0, 1000 ) );
+		TIMER_Set( NPC, "attackDelay", brain ? 500 : Q_irand( 0, 1000 ) );//(brain: a set half second, no roll)
 	}
 
 	if ( NPC->client->ps.forcePowersActive&(1<<FP_DRAIN) &&
@@ -1437,7 +1454,7 @@ static void Jedi_CombatDistance( int enemy_dist )
 	else if ( !TIMER_Done( NPC, "draining" ) )
 	{//stopped draining, clear timers just in case
 		TIMER_Set( NPC, "draining", -level.time );
-		TIMER_Set( NPC, "attackDelay", Q_irand( 0, 1000 ) );
+		TIMER_Set( NPC, "attackDelay", brain ? 500 : Q_irand( 0, 1000 ) );
 	}
 
 	if ( NPC->client->NPC_class == CLASS_BOBAFETT )
@@ -1690,11 +1707,13 @@ static void Jedi_CombatDistance( int enemy_dist )
 	else if ( enemy_dist > 256 )
 	{//we're way out of range
 		qboolean usedForce = qfalse;
-		if ( NPCInfo->stats.aggression < Q_irand( 0, 20 )
-			&& NPC->health < NPC->max_health*0.75f
-			&& !Q_irand( 0, 2 ) )
+		if ( brain//(saber rules: no roll - hurt and out of reach is the reason; the sword recharge has its own wait)
+			? NPC->health < NPC->max_health*0.75f
+			: ( NPCInfo->stats.aggression < Q_irand( 0, 20 )
+				&& NPC->health < NPC->max_health*0.75f
+				&& !Q_irand( 0, 2 ) ) )
 		{
-			if ( NPC->enemy
+			if ( !brain && NPC->enemy
 				&& NPC->enemy->s.number < MAX_CLIENTS
 				&& NPC->client->NPC_class!=CLASS_KYLE
 				&& ((NPCInfo->aiFlags&NPCAI_BOSS_CHARACTER)
@@ -1706,7 +1725,8 @@ static void Jedi_CombatDistance( int enemy_dist )
 				&& NPC->weaponModel[0] != -1 )
 			{
 				Tavion_SithSwordRecharge();
-				usedForce = qtrue;
+				//(only if it started: on its debounce she'd otherwise stand still the whole wait)
+				usedForce = (qboolean)( NPC->client->ps.torsoAnim == BOTH_TAVION_SWORDPOWER );
 			}
 			else if ( !AI_JediBrainForce( NPC )//JKEnhanced saber rules: duelists heal only when backed off in recover (Jedi_TacticMove); no random Heal / Protect / Absorb
 				&& (NPC->client->ps.forcePowersKnown&(1<<FP_HEAL)) != 0
@@ -1793,13 +1813,14 @@ static void Jedi_CombatDistance( int enemy_dist )
 				}
 			}
 			if ( (NPCInfo->rank >= RANK_LT_JG||WP_ForcePowerUsable( NPC, FP_SABERTHROW, 0 ))
-				&& !Q_irand( 0, 5 )
+				//(saber rules: no roll - throw when they're too far to walk in on before the grip ends)
+				&& ( brain ? enemy_dist > 200 : !Q_irand( 0, 5 ) )
 				&& TIMER_Done( NPC, "saberThrowDebounce" )
 				&& !(NPC->client->ps.forcePowersActive&(1 << FP_SPEED))
 				&& !(NPC->client->ps.saberEventFlags&SEF_INWATER) )//saber not in water
 			{//throw saber
 				ucmd.buttons |= BUTTON_SABERTHROW;
-				TIMER_Set( NPC, "saberThrowDebounce", Q_irand( 8000, 14000 ) );//JKEnhanced: was 4-8 s
+				TIMER_Set( NPC, "saberThrowDebounce", 11000 );//JKEnhanced: was 4-8 s
 			}
 		}
 		else if ( !brain//JKEnhanced saber rules: a Force counter now (AI_JediCounterForce)
@@ -1987,7 +2008,7 @@ static void Jedi_CombatDistance( int enemy_dist )
 								&& !(NPC->client->ps.saberEventFlags&SEF_INWATER) )//saber not in water
 							{//throw saber
 								ucmd.buttons |= BUTTON_SABERTHROW;
-								TIMER_Set( NPC, "saberThrowDebounce", Q_irand( 8000, 14000 ) );//JKEnhanced: was 4-8 s
+								TIMER_Set( NPC, "saberThrowDebounce", 11000 );//JKEnhanced: was 4-8 s
 							}
 						}
 					}
@@ -1999,7 +2020,7 @@ static void Jedi_CombatDistance( int enemy_dist )
 							&& !(NPC->client->ps.saberEventFlags&SEF_INWATER) )//saber not in water
 						{//throw saber
 							ucmd.buttons |= BUTTON_SABERTHROW;
-							TIMER_Set( NPC, "saberThrowDebounce", Q_irand( 8000, 14000 ) );//JKEnhanced: was 4-8 s
+							TIMER_Set( NPC, "saberThrowDebounce", 11000 );//JKEnhanced: was 4-8 s
 						}
 					}
 				}
@@ -4252,6 +4273,21 @@ static int	s_openGap[MAX_GENTITIES];			//opened: no answer off stopped swings be
 static int	s_noGuardUntil[MAX_GENTITIES];		//following through on a phrase's last swing: the guard can't come up yet
 static int	s_phraseWhy[MAX_GENTITIES];			//why the phrase under way began: 0 own beat, 1 enemy Open, 2+ answer (2 + stops)
 
+//a trade clash (wp_saber.cpp) ends the NPC's phrase: both blades bounce, nobody keeps the initiative
+void Jedi_PhraseBreak( gentity_t *npc )
+{
+	if ( !npc || !npc->client || npc->s.number < MAX_CLIENTS )
+	{
+		return;
+	}
+	const int n = npc->s.number;
+	s_phraseLen[n] = 0;
+	s_phraseGap[n] = level.time + 600;
+	s_noGuardUntil[n] = 0;
+	g_saberPhraseNext[n] = LS_NONE;
+	npc->client->ps.saberMoveNext = LS_NONE;
+}
+
 //for AI_JediTactic (AI_JediBrain.cpp): 2 = a phrase under way, 1 = following through on its last swing, 0 = neither
 int Jedi_PhraseState( const gentity_t *npc )
 {
@@ -4388,8 +4424,9 @@ static qboolean Jedi_AbandonSwing( float enemy_dist )
 	}
 	const int mine = Jedi_SwingEta( NPC );
 	const int theirs = Jedi_SwingEta( enemy );
-	if ( mine < 0 || theirs < 0 || theirs > mine )
-	{//my blade is already there, theirs has already passed, or mine lands first (and the cut stops their swing)
+	if ( mine < 0 || theirs < 0 || theirs + 60 > mine )
+	{//my blade is already there, theirs has already passed, or mine lands first or near enough
+	//(a near-tie: both blades meet and clash, so there's nothing to save by dropping it)
 		return qfalse;
 	}
 	if ( PM_SaberInAttack( ps->saberMove ) )
@@ -4636,6 +4673,62 @@ static void Jedi_EvasionSaber( vec3_t enemy_movedir, float enemy_dist, vec3_t en
 	{//enemy is shooting lightning
 		enemy_attacking = qtrue;
 		throwing_saber = qtrue;
+	}
+
+	if ( WP_SaberRules() && NPC->client->ps.weapon == WP_SABER && !NPC->client->ps.saberInFlight
+		&& ( shooting_lightning || throwing_saber ) )
+	{//JKEnhanced saber rules: no rolls. What they do depends on what they can do.
+		vec3_t	enemyFwd;
+		AngleVectors( NPC->enemy->client->ps.viewangles, enemyFwd, NULL, NULL );
+		if ( DotProduct( enemyFwd, dirEnemy2Me ) < 0.7f )
+		{//not aimed at me
+			return;
+		}
+		const char *why = NULL;
+		if ( shooting_lightning )
+		{
+			extern qboolean WP_SaberCanTakeLightning( gentity_t *ent, gentity_t *caster );
+			const qboolean canTakeIt = (qboolean)( NPCInfo->rank >= RANK_LT_COMM );
+			if ( WP_SaberCanTakeLightning( NPC, NPC->enemy ) )
+			{//hold the blade up and take it (ForceLightningDamage): it costs Force, not health
+				why = "takes your Lightning on the blade";
+			}
+			else if ( Jedi_Strafe( 600, 1200, 400, 800, qfalse ) )
+			{
+				why = canTakeIt ? "not set to take it (busy, Open or facing away): steps out of your Lightning" : "can't take Lightning on the blade: steps out of it";
+			}
+		}
+		else
+		{
+			const gentity_t *saber = &g_entities[NPC->enemy->client->ps.saberEntityNum];
+			vec3_t	toMe, moveDir;
+			VectorSubtract( NPC->currentOrigin, saber->currentOrigin, toMe );
+			const float saberDist = VectorNormalize( toMe );
+			VectorCopy( saber->s.pos.trDelta, moveDir );
+			VectorNormalize( moveDir );
+			if ( DotProduct( moveDir, toMe ) > 0.5f && saberDist < 200 )
+			{//it's coming at me
+				if ( !NPC->client->ps.weaponTime )
+				{
+					Jedi_SaberBlock();
+					why = "blocks your thrown saber";
+				}
+				else if ( Jedi_Strafe( 300, 800, 400, 800, qfalse ) )
+				{
+					why = "mid-swing: steps out of your thrown saber";
+				}
+			}
+		}
+		static const char	*s_lastWhy[MAX_GENTITIES];
+		static int			s_lastWhyTime[MAX_GENTITIES];
+		const int			n = NPC->s.number;
+		if ( why && ( why != s_lastWhy[n] || level.time - s_lastWhyTime[n] > 1000 || level.time < s_lastWhyTime[n] ) )
+		{//(once a second while it lasts, not every think)
+			s_lastWhy[n] = why;
+			s_lastWhyTime[n] = level.time;
+			AI_JediForceLog( NPC, "%s", why );
+		}
+		return;
 	}
 
 	//FIXME: this needs to take skill and rank(reborn type) into account much more
@@ -5977,8 +6070,9 @@ static qboolean Jedi_AttackDecide( int enemy_dist )
 		return qfalse;
 	}
 
-	if ( NPC->client->ps.saberEventFlags&SEF_LOCK_WON )
+	if ( (NPC->client->ps.saberEventFlags&SEF_LOCK_WON) && !WP_SaberRules() )
 	{//we won a saber lock, press the advantage with an attack!
+	 //(saber rules: the loser is Open, and the phrase below answers that - with a seat and a reason)
 		int	chance = 0;
 		if ( (NPCInfo->aiFlags&NPCAI_BOSS_CHARACTER) )
 		{//desann and luke
@@ -6592,7 +6686,7 @@ static void Jedi_TacticMove( int tactic, float enemy_dist )
 		else if ( AI_JediBrainForce( NPC ) && NPC->health < NPC->max_health * 0.6f && TIMER_Done( NPC, "jediHealDebounce" )
 			&& !(NPC->client->ps.forcePowersActive&(1<<FP_HEAL)) && WP_ForcePowerUsable( NPC, FP_HEAL, 0 ) )
 		{//JKEnhanced saber rules: backed off and hurt - the one time a duelist heals
-			TIMER_Set( NPC, "jediHealDebounce", Q_irand( 15000, 20000 ) );
+			TIMER_Set( NPC, "jediHealDebounce", 17500 );//(no roll)
 			ForceHeal( NPC );
 			AI_JediForceLog( NPC, "FORCE heal - backed off, hurt" );
 		}
@@ -6639,7 +6733,7 @@ static void Jedi_TacticMove( int tactic, float enemy_dist )
 				ForceLightning( NPC );
 				if ( NPC->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_1 )
 				{//a burst; it stops early if they raise their guard (Jedi_TimersApply)
-					NPC->client->ps.weaponTime = Q_irand( 800, 1500 );
+					NPC->client->ps.weaponTime = 1150;//(no roll)
 					TIMER_Set( NPC, "holdLightning", NPC->client->ps.weaponTime );
 				}
 				TIMER_Set( NPC, "attackDelay", NPC->client->ps.weaponTime );
@@ -6656,12 +6750,12 @@ static void Jedi_TacticMove( int tactic, float enemy_dist )
 			case JF_PULL_OFFLINE:
 				ForceThrow( NPC, qtrue );
 				TIMER_Set( NPC, "attackDelay", 0 );//cut as they're yanked in
-				TIMER_Set( NPC, "jediPullOffline", Q_irand( 12000, 16000 ) );//not every beat: leaves room for kicks and slams
+				TIMER_Set( NPC, "jediPullOffline", 14000 );//not every beat: leaves room for kicks and slams
 				press = 1200;
 				break;
 			case JF_LIGHTNING_GUARD:
 				ForceLightning( NPC );
-				NPC->client->ps.weaponTime = Q_irand( 1000, 1500 );
+				NPC->client->ps.weaponTime = 1250;//(no roll)
 				TIMER_Set( NPC, "holdLightning", NPC->client->ps.weaponTime );
 				TIMER_Set( NPC, "jediLightningGuard", NPC->client->ps.weaponTime );//meant for the guard: don't stop on it
 				TIMER_Set( NPC, "attackDelay", NPC->client->ps.weaponTime );
@@ -6675,7 +6769,9 @@ static void Jedi_TacticMove( int tactic, float enemy_dist )
 				}
 				else
 				{//the angle was wrong: nothing happened, no beat spent
+				 //(a short wait, or it was picked again every think while the angle stayed wrong)
 					pick = JF_NONE;
+					TIMER_Set( NPC, "kickDebounce", 750 );
 				}
 				break;
 			case JF_GRAB:
@@ -6722,7 +6818,7 @@ static void Jedi_TacticMove( int tactic, float enemy_dist )
 			&& !NPC->client->ps.saberInFlight && !(NPC->client->ps.saberEventFlags&SEF_INWATER) )
 		{
 			ucmd.buttons |= BUTTON_SABERTHROW;
-			TIMER_Set( NPC, "saberThrowDebounce", Q_irand( 8000, 14000 ) );//JKEnhanced: was 6-10 s
+			TIMER_Set( NPC, "saberThrowDebounce", 11000 );//JKEnhanced: was 6-10 s
 			if ( AI_JediBrainForce( NPC ) )
 			{//JKEnhanced: shares the Force beat
 				AI_JediForceBeat( NPC );

@@ -272,9 +272,6 @@ cvar_t	*g_npcWeaponSkill;
 cvar_t	*g_nonLethal;
 cvar_t	*g_mindTrickPacify;
 cvar_t	*g_npcBlockCost;
-cvar_t	*g_npcDamageEasy;
-cvar_t	*g_npcDamageNormal;
-cvar_t	*g_npcDamageHard;
 cvar_t	*g_npcBoltSpeed;
 cvar_t	*g_saberRestrictForce;
 cvar_t	*g_saberPickuppableDroppedSabers;
@@ -806,7 +803,7 @@ void G_InitCvars( void ) {
 	g_blockCancelCost = gi.cvar( "g_blockCancelCost", "5", CVAR_ARCHIVE );//Force it costs to cancel your own live swing by pressing block (wind-up/bounce/recovery cancel free)
 	g_blockCancelWindow = gi.cvar( "g_blockCancelWindow", "300", CVAR_ARCHIVE );//ms into a live swing that block can still pull it back (after that you're committed)
 	g_blockCancelCooldown = gi.cvar( "g_blockCancelCooldown", "500", CVAR_ARCHIVE );//ms before another live swing can be cancelled
-	g_bossGuardStages = gi.cvar( "g_bossGuardStages", "3", CVAR_ARCHIVE );//bosses' health comes in this many stages: each needs a guard break to get through (1 = off)
+	g_bossGuardStages = gi.cvar( "g_bossGuardStages", "3", CVAR_ARCHIVE );//bosses' health comes in this many stages: each guarded until the guard goes (Open), then one stage at a time (1 = off)
 	g_bossBarAll = gi.cvar( "g_bossBarAll", "0", 0 );//testing: any saber boss gets the boss bar, not just ones a map / script opted in
 	g_bossStageRecover = gi.cvar( "g_bossStageRecover", "1500", CVAR_ARCHIVE );
 	g_bossBurstRadius = gi.cvar( "g_bossBurstRadius", "300", CVAR_ARCHIVE );//reach of a boss's Repulse-style burst when they lose a stage//ms a boss is untouchable after losing a stage (they push you back and regroup)
@@ -829,7 +826,7 @@ void G_InitCvars( void ) {
 	g_saberTransitionCap = gi.cvar( "g_saberTransitionCap", "400", 0 );//saber rules: ms a transition between two swings may last; a longer one (the behind-the-back spins run 650-700) is played faster to fit. 0 = stock speed
 	g_saberWindupMin = gi.cvar( "g_saberWindupMin", "300", 0 );//saber rules: ms any swing's wind-up lasts at least, in every style
 	g_saberWindupCap = gi.cvar( "g_saberWindupCap", "500", 0 );//saber rules: ms a wind-up may last; a longer one (Strong) is played faster to fit. Not telegraphed heavies. 0 = stock speed
-	g_debugBlade = gi.cvar( "g_debugBlade", "0", 0 );//1 = draw the blade each frame of a strike for 4 s: blue yours, yellow theirs, green stopped by a guard, red the part of its path inside a body
+	g_debugBlade = gi.cvar( "g_debugBlade", "0", 0 );//1 = draw the blade each frame of a strike for 4 s (or a number above 1: that many ms): blue yours, yellow theirs, green stopped by a guard, red the part of its path inside a body
 	g_saboteurCloakV2 = gi.cvar( "g_saboteurCloakV2", "1", 0 );//1 = saboteur hit-and-fade cycle (AI_Stormtrooper.cpp), 2 = plus debug lines, 0 = stock 12 s cloak
 	g_blockReleaseGrace = gi.cvar( "g_blockReleaseGrace", "350", CVAR_ARCHIVE );//ms block stays up after releasing it; a hit in that time while starting an attack cancels the attack into a parry (0 = off)
 	g_perfectRiposteTime = gi.cvar( "g_perfectRiposteTime", "600", CVAR_ARCHIVE );//ms after a perfect parry: the next swing comes out at once and is a riposte
@@ -877,9 +874,6 @@ void G_InitCvars( void ) {
 	g_stealth = gi.cvar( "g_stealth", "1", CVAR_ARCHIVE );//1 = NPCs notice you in stages (AI_Awareness.cpp); 0 = the old instant spot
 	g_stealthLightScale = gi.cvar( "g_stealthLightScale", "1.0", CVAR_ARCHIVE );//how much being lit counts against you
 	g_stealthNoiseScale = gi.cvar( "g_stealthNoiseScale", "1.0", CVAR_ARCHIVE );//how far the player's footsteps etc. carry
-	g_npcDamageEasy = gi.cvar( "g_npcDamageEasy", "0.4", CVAR_ARCHIVE );//UNUSED: replaced by npcBoltDamage in ext_data/difficulty.cfg
-	g_npcDamageNormal = gi.cvar( "g_npcDamageNormal", "0.6", CVAR_ARCHIVE );
-	g_npcDamageHard = gi.cvar( "g_npcDamageHard", "0.8", CVAR_ARCHIVE );
 	g_npcBoltSpeed = gi.cvar( "g_npcBoltSpeed", "0.75", CVAR_ARCHIVE );//NPC bolt speed = weapon velocity x this (dodge/deflect window)
 	g_saberRestrictForce = gi.cvar( "g_saberRestrictForce", "0", CVAR_ARCHIVE );//restricts certain force powers when using a 2-handed saber or 2 sabers
 	g_saberPickuppableDroppedSabers = gi.cvar( "g_saberPickuppableDroppedSabers", "0", CVAR_CHEAT );//lets you pick up sabers that are dropped

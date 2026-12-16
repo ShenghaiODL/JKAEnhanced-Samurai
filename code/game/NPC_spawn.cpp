@@ -1076,7 +1076,7 @@ void NPC_Begin (gentity_t *ent)
 				ent->NPC->stats.health = ceil((float)ent->NPC->stats.health*0.75f + ((float)ent->NPC->stats.health/4.0f*(float)G_DifficultyLevel())); // 75% on easy, 100% on medium, 125% on hard, 150% on Jedi Master
 			}
 			//everyone else keeps their .npc health on every difficulty (was +25% per difficulty level);
-			//difficulty works through NPC damage (g_npcDamage*) and weapon skill instead
+			//difficulty works through NPC damage (npcBoltDamage, ext_data/difficulty.cfg) and weapon skill instead
 		}
 
 		ent->max_health = client->pers.maxHealth = client->ps.stats[STAT_MAX_HEALTH] = ent->NPC->stats.health;
@@ -1209,6 +1209,10 @@ void NPC_Begin (gentity_t *ent)
 	ChangeWeapon( ent, ent->client->ps.weapon );
 	ent->NPC->spawnWeapon = ent->client->ps.weapon;//what they were handed at spawn (AI profile / grenadier routing)
 	AI_NerveInit( ent );
+	{
+		extern void AI_Brain_ClearSlot( const gentity_t *npc );
+		AI_Brain_ClearSlot( ent );
+	}
 	if ( ent->NPC->leash <= 0 )
 	{//companions: how far from the leader they'll fight (.npc "leash")
 		ent->NPC->leash = 384.0f;

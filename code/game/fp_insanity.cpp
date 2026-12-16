@@ -236,6 +236,20 @@ void ForceInsanity( gentity_t *self )
 		cand[b + 1] = ent;
 	}
 
+	if ( numCand == 0 )
+	{//nobody in the cone to frighten: the gesture, but no Force spent (JKEnhanced, Debug_Fix_Later F2)
+		NPC_SetAnim( self, SETANIM_TORSO, BOTH_MINDTRICK1, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD );
+		self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;
+		self->client->ps.saberBlocked = BLOCKED_NONE;
+		self->client->ps.weaponTime = 500;
+		self->client->ps.forcePowerDebounce[FP_INSANITY] = level.time + 1000;
+		if ( g_debugForce && g_debugForce->integer )
+		{
+			gi.Printf( "  TERROR %s: nobody in the cone, no cost\n", TerrorWho( self ) );
+		}
+		return;
+	}
+
 	//the first costs the base, each one after that insanity.extraCost more (up to costCap); short of
 	//Force, it reaches only as many as you can pay for
 	const int	baseCost = forcePowerNeeded[FP_INSANITY];

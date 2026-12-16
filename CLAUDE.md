@@ -40,6 +40,20 @@ The desktop (`a:\JKEnhanced\OpenJK`) and the laptop (`C:\Users\toitl\OneDrive\Do
 - Never push to `origin` (JAEnhanced/OpenJK, tayst's) or other people's remotes (`somaz`, `upstream`). Mention new commits on `origin` when they're relevant, but don't merge them without asking.
 - On merges from `origin`, theirs wins where both sides fixed the same thing. Ours wins for the game name and version, the README and `PM_PlayerStepNoise`.
 
+## Superpowers workflow
+
+Follow the Superpowers skills as closely as this project allows. Where a skill doesn't fit, use the adaptation below; the rest of the skill still applies.
+
+- **Design first (`brainstorming`).** The hard gate holds: nothing is built before the user approves the design. For a small fix, a one or two line design in chat plus the user's "go ahead" is the approval (the skill's short-design path). New systems (e.g. the Force rework) get the full spec, builder check and plan.
+- **Specs and plans** go where the skills put them (`docs/superpowers/specs/`, `docs/superpowers/plans/`) and are committed. Copy each one to the Drive `Plans and Handoff` folder once it's approved, and archive it there when finished. Drive stays the live set.
+- **Commits.** Commit at the skills' checkpoints (spec, each plan task, before finishing a branch) without asking. Pushes still only go to `Test`.
+- **Branches, not worktrees.** Each plan gets its own branch off `rend2-catchup` in this checkout (`git switch -c <plan-name>`). A worktree would need a second full build tree. To finish (`finishing-a-development-branch`), merge it locally into `rend2-catchup`, then push `Test rend2-catchup`. A branch still in progress at session end may be pushed to `Test` for the other machine. Never PRs to `origin`.
+- **Tests (`test-driven-development`).** There's no automated test suite for game behaviour. The stand-in for "a failing test first": prove the bug from a log or video (`systematic-debugging`), then write the `Test_Queue.md` checks before the code. "Run the tests" = a clean build plus the user's in-game log.
+- **Verification (`verification-before-completion`).** Before saying "built", "done" or committing: run the build, check the actual diff and the queue. Only call a change "fixed" or "confirmed" after the user's log shows it.
+- **Reviews.** `requesting-code-review` after each plan task or batch, and `/code-review` of the diff before every push.
+- **Logs and videos** go through `systematic-debugging`: root cause first, no fixes on a guessed cause.
+- Announce a skill in one short line. Replies still end with what's next.
+
 ## Other Instructions:
 
 I need to know what's sourced, what's inferred, and what's uncertain.

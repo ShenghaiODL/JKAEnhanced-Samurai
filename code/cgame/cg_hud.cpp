@@ -144,6 +144,23 @@ static qboolean Hud_Item( const char *menu, const char *item, hudSlot_t *out )
 	return out->found;
 }
 
+static int CG_HudSlotLookup( const char *item, const char *state, hudSlot_t *out );
+
+//each slot's answer is kept for a moment: every lookup searched all menus by name, about 50 slots
+//x 4 lookups every frame. Keyed by the item's name (callers use va() buffers, so by text) and the
+//weapon menu (a string literal). A menu edit or reload shows within HUD_CACHE_MS.
+#define HUD_CACHE_MS	250
+#define HUD_CACHE_SIZE	256	//(a power of two)
+typedef struct
+{
+	char		item[48];
+	const char	*state;
+	int			time;
+	int			ret;
+	hudSlot_t	slot;
+} hudCache_t;
+static hudCache_t s_hudCache[HUD_CACHE_SIZE];
+
 int CG_HudSlot( const char *item, hudSlot_t *out )
 {
 	out->found = qfalse;
@@ -152,6 +169,49 @@ int CG_HudSlot( const char *item, hudSlot_t *out )
 		return 0;
 	}
 	const char *state = Hud_StateMenu();
+	if ( strlen( item ) >= sizeof( s_hudCache[0].item ) )
+	{
+		return CG_HudSlotLookup( item, state, out );
+	}
+	unsigned int h = (unsigned int)(size_t)state;
+	for ( const char *p = item; *p; p++ )
+	{
+		h = h * 33u + (unsigned char)*p;
+	}
+	hudCache_t *use = NULL;
+	for ( int probe = 0; probe < 8; probe++ )
+	{
+		hudCache_t *c = &s_hudCache[( h + probe ) & ( HUD_CACHE_SIZE - 1 )];
+		if ( c->state == state && !strcmp( c->item, item ) )
+		{
+			if ( cg.time >= c->time && cg.time - c->time < HUD_CACHE_MS )
+			{
+				*out = c->slot;
+				return c->ret;
+			}
+			use = c;
+			break;
+		}
+		if ( !use && ( !c->item[0] || cg.time < c->time || cg.time - c->time >= HUD_CACHE_MS ) )
+		{//empty or stale: free to take
+			use = c;
+		}
+	}
+	const int ret = CG_HudSlotLookup( item, state, out );
+	if ( use )
+	{
+		Q_strncpyz( use->item, item, sizeof( use->item ) );
+		use->state = state;
+		use->time = cg.time;
+		use->ret = ret;
+		use->slot = *out;
+	}
+	return ret;
+}
+
+static int CG_HudSlotLookup( const char *item, const char *state, hudSlot_t *out )
+{
+	out->found = qfalse;
 	if ( ( state && Hud_Item( state, item, out ) )
 		|| Hud_Item( "hud", item, out )
 		|| Hud_Item( "hud_boss", item, out )
@@ -792,13 +852,11 @@ static void Hud_Style( const centity_t *cent )
 	{
 		return;
 	}
-	static qhandle_t	art[3];
-	if ( !art[0] )
-	{
-		art[0] = cgi_R_RegisterShaderNoMip( "gfx/hud/saber_fast" );
-		art[1] = cgi_R_RegisterShaderNoMip( "gfx/hud/saber_med" );
-		art[2] = cgi_R_RegisterShaderNoMip( "gfx/hud/saber_strong" );
-	}
+	//(not cached: a renderer restart renumbers shaders; a registered name is a quick lookup)
+	const qhandle_t	art[3] = {
+		cgi_R_RegisterShaderNoMip( "gfx/hud/saber_fast" ),
+		cgi_R_RegisterShaderNoMip( "gfx/hud/saber_med" ),
+		cgi_R_RegisterShaderNoMip( "gfx/hud/saber_strong" ) };
 	if ( !cg.saberAnimLevelPending )
 	{//uninitialized after a loadgame
 		cg.saberAnimLevelPending = cent->gent->client->ps.saberAnimLevel;

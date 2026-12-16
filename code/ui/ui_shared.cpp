@@ -4736,14 +4736,8 @@ static qhandle_t UI_WhiteArt( int which )
 	static const char *names[WA_COUNT] = {
 		"gfx/menus/jke/slider_w", "gfx/menus/jke/sliderthumb_w", "gfx/menus/jke/scrollbar_w", "gfx/menus/jke/scrollbar_thumb_w",
 		"gfx/menus/jke/scrollbar_arrow_up_w", "gfx/menus/jke/scrollbar_arrow_dwn_w", "gfx/menus/jke/scrollbar_arrow_left_w", "gfx/menus/jke/scrollbar_arrow_right_w" };
-	static qhandle_t handles[WA_COUNT];
-	static qboolean registered[WA_COUNT];
-	if ( !registered[which] )
-	{
-		handles[which] = ui.R_RegisterShaderNoMip( names[which] );
-		registered[which] = qtrue;
-	}
-	return handles[which];
+	//(not cached: a renderer restart renumbers shaders; a registered name is a quick lookup)
+	return ui.R_RegisterShaderNoMip( names[which] );
 }
 
 // the image for a slider piece: its own, else white art when it's coloured, else the stock art

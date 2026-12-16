@@ -31,7 +31,7 @@ static const nerveEventDef_t nerveEvents[NE_NUM] =
 	{ "explosion near",		 -8,   0,    0, 1000 },
 	{ "grenade near",		 -6,   0,    0, 1000 },
 	{ "force used on",		-10,  -4,  768, 1000 },
-	{ "enemy saber",		 -6,   0,    0,30000 },
+	{ "enemy saber",		 -4,   0,    0,30000 },
 	{ "cornered",			 -5,   0,    0, 5000 },
 	{ "no cover",			 -2,   0,    0,10000 },
 	{ "disarmed",			-25,  -3,  512, 1000 },
@@ -120,6 +120,10 @@ void AI_NerveInit( gentity_t *npc )
 		case RANK_COMMANDER:base = 65;	break;
 		default:			base = 75;	break;	// captain and up
 		}
+		if ( ni->rank == RANK_CIVILIAN && npc->client->ps.weapon != WP_NONE && npc->client->ps.weapon != WP_MELEE )
+		{//no rank in the .npc but armed (the plain Reborn): a fighter, not a civilian
+			base = npc->client->ps.weapon == WP_SABER ? 60 : 50;
+		}
 		if ( npc->client->playerTeam == TEAM_PLAYER && base < 70 )
 		{//allies don't crack easily
 			base = 70;
@@ -164,7 +168,7 @@ static int Nerve_EnemyThreat( gentity_t *enemy )
 	// the old group-morale enemy table, rescaled to the 0-100 nerve range
 	switch ( enemy->s.weapon )
 	{
-	case WP_SABER:			threat = -5;	break;	//(a lit saber also fires the one-off "enemy saber" event)
+	case WP_SABER:			threat = 0;		break;	//(first sight of a lit saber is the one-off "enemy saber" event; counting it here too left crewmen SHAKEN for good)
 	case WP_BRYAR_PISTOL:
 	case WP_BLASTER_PISTOL:	threat = 4;		break;
 	case WP_DISRUPTOR:		threat = 3;		break;
@@ -395,10 +399,21 @@ void AI_NerveWitness( gentity_t *victim, int ev, gentity_t *source )
 	{
 		return;
 	}
+	//the same thing seen again within its debounce: everyone who saw it is still debounced, so skip
+	//the sweep (a repeater burst on the player ran it every hit). Not saved.
+	static int s_sweptAt[MAX_GENTITIES][NE_NUM];
+	int &swept = s_sweptAt[victim->s.number][ev];
+	if ( swept && level.time >= swept && level.time - swept < def->debounceMs )
+	{
+		return;
+	}
+	swept = level.time;
 
 	gentity_t	*entityList[MAX_GENTITIES];
 	vec3_t		mins, maxs;
 	int			traces = 0;
+	char		timerName[24];
+	Com_sprintf( timerName, sizeof(timerName), "nrvw%d", ev );
 
 	for ( int i = 0; i < 3; i++ )
 	{
@@ -417,8 +432,8 @@ void AI_NerveWitness( gentity_t *victim, int ev, gentity_t *source )
 		{
 			continue;
 		}
-		if ( G_IsNeutralized( ent ) )
-		{
+		if ( G_IsNeutralized( ent ) || !TIMER_Done( ent, timerName ) )
+		{//(debounced: Nerve_Apply would drop it, so don't pay for the checks below)
 			continue;
 		}
 		if ( !gi.inPVS( ent->currentOrigin, victim->currentOrigin ) )

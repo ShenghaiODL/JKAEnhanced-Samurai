@@ -1037,10 +1037,10 @@ void R_ScreenShotTGA_f (void) {
 		return;
 	}
 
-	if ( !strcmp( ri.Cmd_Argv(1), "silent" ) )
+	if ( !strcmp( ri.Cmd_Argv(1), "silent" ) || !strcmp( ri.Cmd_Argv(2), "silent" ) )	//("screenshot name silent": named, no print - cl_avidemo)
 		silent = qtrue;
 
-	if ( ri.Cmd_Argc() == 2 && !silent ) {
+	if ( ri.Cmd_Argc() >= 2 && strcmp( ri.Cmd_Argv(1), "silent" ) ) {
 		// explicit filename
 		Com_sprintf( checkname, sizeof( checkname ), "screenshots/%s.tga", ri.Cmd_Argv( 1 ) );
 	}
@@ -1081,10 +1081,10 @@ void R_ScreenShotPNG_f (void) {
 		return;
 	}
 
-	if ( !strcmp( ri.Cmd_Argv(1), "silent" ) )
+	if ( !strcmp( ri.Cmd_Argv(1), "silent" ) || !strcmp( ri.Cmd_Argv(2), "silent" ) )	//("screenshot name silent": named, no print - cl_avidemo)
 		silent = qtrue;
 
-	if ( ri.Cmd_Argc() == 2 && !silent ) {
+	if ( ri.Cmd_Argc() >= 2 && strcmp( ri.Cmd_Argv(1), "silent" ) ) {
 		// explicit filename
 		Com_sprintf( checkname, sizeof( checkname ), "screenshots/%s.png", ri.Cmd_Argv( 1 ) );
 	}
@@ -1112,10 +1112,10 @@ void R_ScreenShot_f (void) {
 		R_LevelShot();
 		return;
 	}
-	if ( !strcmp( ri.Cmd_Argv(1), "silent" ) )
+	if ( !strcmp( ri.Cmd_Argv(1), "silent" ) || !strcmp( ri.Cmd_Argv(2), "silent" ) )	//("screenshot name silent": named, no print - cl_avidemo)
 		silent = qtrue;
 
-	if ( ri.Cmd_Argc() == 2 && !silent ) {
+	if ( ri.Cmd_Argc() >= 2 && strcmp( ri.Cmd_Argv(1), "silent" ) ) {
 		// explicit filename
 		Com_sprintf( checkname, sizeof( checkname ), "screenshots/%s.jpg", ri.Cmd_Argv( 1 ) );
 	}

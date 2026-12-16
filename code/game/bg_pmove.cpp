@@ -9331,7 +9331,7 @@ down while walking or strafing looked wrong).
 int PM_SaberNeutralPose( void )
 {
 	if ( !WP_SaberRules() || in_camera || pm->ps->weapon != WP_SABER || !pm->ps->SaberActive()
-		|| pm->ps->saberBlockingTime > cg.time || pm->ps->saberLockTime > level.time
+		|| pm->ps->saberBlockingTime > pm->cmd.serverTime || pm->ps->saberLockTime > level.time
 		|| PM_RidingVehicle()
 		|| pm->cmd.forwardmove || pm->cmd.rightmove || pm->ps->groundEntityNum == ENTITYNUM_NONE )
 	{
@@ -9394,6 +9394,10 @@ qboolean PM_CanDoDualDoubleAttacks( void )
 	//NOTE: assumes you're using SS_DUAL style and have both sabers on...
 	if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) )
 	{//player
+		return qtrue;
+	}
+	if ( WP_SaberRules() )
+	{//JKEnhanced saber rules: the same moves as the player, no rank roll
 		return qtrue;
 	}
 	if ( pm->gent && pm->gent->NPC && pm->gent->NPC->rank >= Q_irand( RANK_LT_COMM, RANK_CAPTAIN+2 ) )
@@ -9586,7 +9590,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 
 	if ( newMove == LS_READY )
 	{
-		if ( pm->ps->saberBlockingTime > cg.time && !in_camera )
+		if ( pm->ps->saberBlockingTime > pm->cmd.serverTime && !in_camera )
 		{
 			manualBlocking = qtrue;
 			if ( !pm->ps->SaberActive() )
@@ -13234,7 +13238,7 @@ void PM_WeaponLightsaber(void)
 			else
 			{//FIXME: what about returning from a parry?
 				//PM_SetSaberMove( LS_READY );
-				if ( pm->ps->saberBlockingTime > cg.time )
+				if ( pm->ps->saberBlockingTime > pm->cmd.serverTime )
 				{
 					PM_SetSaberMove( LS_READY );
 				}
@@ -15425,6 +15429,17 @@ void PM_AdjustAttackStates( pmove_t *pm )
 					( now && pm->ps->weapon != WP_SABER ) ? " - IGNORED: saber not your weapon" : "" );
 			}
 		}
+	}
+
+	if ( WP_SaberRules() && pm->ps->clientNum == 0 && pm->ps->weapon == WP_SABER && !pm->ps->saberInFlight
+		&& ( pm->cmd.buttons & BUTTON_ATTACK ) && !( pm->cmd.buttons & BUTTON_SABERBLOCK )
+		&& ( pm->ps->torsoAnim == BOTH_PAIN2 || pm->ps->torsoAnim == BOTH_PAIN3 ) && pm->ps->torsoAnimTimer > 0
+		&& !PM_InKnockDown( pm->ps ) && pm->gent && pm->gent->client
+		&& PM_AnimLength( pm->gent->client->clientInfo.animFileIndex, (animNumber_t)pm->ps->torsoAnim ) - pm->ps->torsoAnimTimer >= 250 )
+	{//JKEnhanced: out of a flinch into a swing, as block does (not in its first 250 ms).
+	 //An NPC is only off balance 400 ms when cut; the whole flinch was a free follow-up on the player
+		pm->ps->torsoAnimTimer = 0;
+		pm->ps->weaponTime = 0;
 	}
 
 	//JKEnhanced block cancel: when did the player's current live strike begin (the cancel window counts

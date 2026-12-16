@@ -120,6 +120,16 @@ const aiDebug_t *AI_Brain_GetDebug( int entNum )
 	return &s_aiDebug[entNum];
 }
 
+//a new NPC in this entity slot: forget the last one's retreats (NPC_spawn.cpp)
+void AI_Brain_ClearSlot( const gentity_t *npc )
+{
+	if ( npc && npc->s.number >= 0 && npc->s.number < MAX_GENTITIES )
+	{
+		s_retreatDone[npc->s.number] = 0;
+		s_rerouted[npc->s.number] = -1;
+	}
+}
+
 void AI_Brain_Interrupt( gentity_t *npc )
 {
 	if ( !npc || !npc->NPC )
@@ -277,8 +287,8 @@ static float LeashFactor( const aiContext_t *ctx )
 
 static float Score_HoldCover( const aiContext_t *ctx )
 {
-	if ( !ctx->inCover || ctx->weaponless || ctx->enemyDist < 128.0f )
-	{
+	if ( !ctx->inCover || ctx->weaponless || ctx->enemyDist < 128.0f || !TIMER_Done( NPC, "coverSurge" ) )
+	{//(coverSurge: they just broke cover on a nerve surge, AI_Stormtrooper.cpp)
 		return 0;
 	}
 	float s = 0.45f + 0.35f * ctx->underFire;
@@ -486,8 +496,8 @@ static float Score_Track( const aiContext_t *ctx )
 
 static float Score_Regroup( const aiContext_t *ctx )
 {
-	if ( !ctx->hasLeader )
-	{
+	if ( !ctx->hasLeader || !TIMER_Done( NPC, "regroupFail" ) )
+	{//(no way back a moment ago: hold here for now)
 		return 0;
 	}
 	if ( ctx->leaderDist > ctx->leash * 1.5f )
@@ -593,8 +603,14 @@ static qboolean Brain_Enter( int action, const aiContext_t *ctx )
 				if ( !ST_FindGeoCover( pos ) )
 				{
 					TIMER_Set( NPC, "relocateFail", 3000 );
-					AI_NerveEvent( NPC, NE_NO_COVER, 1.0f, NPC->enemy );
-					if ( ctx->lone )
+					//it only frightens them, and pins them in place, with the enemy pressing: shot at or close
+					//(a lone trooper used to freeze and lose nerve on spawn, with nobody near)
+					const qboolean pressed = (qboolean)( ctx->underFire > 0.0f || ctx->enemyDist < 384.0f );
+					if ( pressed )
+					{
+						AI_NerveEvent( NPC, NE_NO_COVER, 1.0f, NPC->enemy );
+					}
+					if ( ctx->lone && pressed )
 					{//nowhere to go: fight from here
 						TIMER_Set( NPC, "cornered", 3000 );
 						AI_NerveEvent( NPC, NE_CORNERED, 1.0f, NPC->enemy );
@@ -841,6 +857,14 @@ static void Brain_Update( int action )
 	case AA_TRACK:
 		if ( !NPCInfo->goalEntity && !Q3_TaskIDPending( NPC, TID_MOVE_NAV ) )
 		{//got there (or gave up)
+			if ( action == AA_REGROUP )
+			{//(arriving is handled above, so the move to the leader failed: don't re-pick it every think)
+				TIMER_Set( NPC, "regroupFail", 5000 );
+				if ( d_aiLog && ( d_aiLog->integer < 0 || d_aiLog->integer == NPC->s.number ) )
+				{
+					gi.Printf( "[%d] BRAIN %s (%d): no way back to the leader - holds here 5 s\n", level.time, NPC->NPC_type, NPC->s.number );
+				}
+			}
 			Brain_Finish();
 		}
 		else if ( level.time - NPCInfo->aiActionStart > 1000 && level.time - NPC->lastMoveTime > 800 )
@@ -849,6 +873,10 @@ static void Brain_Update( int action )
 			if ( action == AA_RETREAT )
 			{//(that way's shut: don't pick it again straight away)
 				TIMER_Set( NPC, "retreatFail", 3000 );
+			}
+			else if ( action == AA_REGROUP )
+			{
+				TIMER_Set( NPC, "regroupFail", 5000 );
 			}
 			NPC_FreeCombatPoint( NPCInfo->combatPoint, qfalse );
 			NPCInfo->goalEntity = NULL;

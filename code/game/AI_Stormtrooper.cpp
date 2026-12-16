@@ -570,6 +570,71 @@ void ST_SayCover( void )
 ST_Move
 -------------------------
 */
+/*
+ST_StraightWalk (JKEnhanced)
+
+The navigator only steers straight at a spot within 400 units; past that it needs waypoints, and
+on a map with few or none the move just fails. If a body-sized box gets to the spot in a straight
+line with floor all the way, walk there. The check is cached for a second per NPC.
+*/
+extern void G_UcmdMoveForDir( gentity_t *self, usercmd_t *cmd, vec3_t dir );
+static int		s_straightCheckAt[MAX_GENTITIES];
+static qboolean	s_straightClear[MAX_GENTITIES];
+static vec3_t	s_straightDest[MAX_GENTITIES];
+static qboolean ST_StraightWalk( const vec3_t dest, qboolean walk )
+{
+	const int n = NPC->s.number;
+	vec3_t dir;
+	VectorSubtract( dest, NPC->currentOrigin, dir );
+	if ( fabsf( dir[2] ) > 48.0f )
+	{//up or down a level: that needs a real path
+		return qfalse;
+	}
+	dir[2] = 0;
+	const float dist = VectorNormalize( dir );
+	if ( level.time >= s_straightCheckAt[n] || level.time < s_straightCheckAt[n] - 1000
+		|| DistanceSquared( dest, s_straightDest[n] ) > 64.0f * 64.0f )
+	{
+		s_straightCheckAt[n] = level.time + 1000;
+		VectorCopy( dest, s_straightDest[n] );
+		s_straightClear[n] = qfalse;
+		vec3_t mins, end;
+		VectorCopy( NPC->mins, mins );
+		mins[2] += STEPSIZE;
+		VectorMA( NPC->currentOrigin, dist, dir, end );
+		trace_t tr;
+		gi.trace( &tr, NPC->currentOrigin, mins, NPC->maxs, end, n, MASK_NPCSOLID&~CONTENTS_BODY, (EG2_Collision)0, 0 );
+		if ( tr.allsolid || tr.startsolid || tr.fraction < 1.0f )
+		{
+			return qfalse;
+		}
+		//floor under every step of the way (no walking off a ledge)
+		for ( float d = 48.0f; d < dist; d += 48.0f )
+		{
+			vec3_t p, down;
+			VectorMA( NPC->currentOrigin, d, dir, p );
+			VectorCopy( p, down );
+			down[2] += NPC->mins[2] - 40.0f;
+			gi.trace( &tr, p, NULL, NULL, down, n, MASK_NPCSOLID&~CONTENTS_BODY, (EG2_Collision)0, 0 );
+			if ( tr.fraction >= 1.0f )
+			{
+				return qfalse;
+			}
+		}
+		s_straightClear[n] = qtrue;
+	}
+	if ( !s_straightClear[n] )
+	{
+		return qfalse;
+	}
+	G_UcmdMoveForDir( NPC, &ucmd, dir );
+	if ( walk )
+	{
+		ucmd.buttons |= BUTTON_WALKING;
+	}
+	return qtrue;
+}
+
 static qboolean ST_Move( void )
 {
 	NPCInfo->combatMove = qtrue;//always doMove straight toward our goal
@@ -578,6 +643,11 @@ static qboolean ST_Move( void )
 	if ( !moved && AI_Brain_RetreatReroute( NPC ) )
 	{//no way to that spot: run the clearest way instead
 		moved = NPC_MoveToGoal( qtrue );
+	}
+	if ( !moved && NPCInfo->aiAction == AA_REGROUP && NPCInfo->goalEntity
+		&& NPCInfo->goalEntity == NPC->client->leader )
+	{//no path back to the leader: straight there if the way is open
+		moved = ST_StraightWalk( NPCInfo->goalEntity->currentOrigin, qfalse );
 	}
 	if (moved==qfalse)
 	{
@@ -1022,8 +1092,46 @@ The revive kneel holds BOTH_CROUCH3 with infinite anim timers. Anything that end
 downed buddy is gone, the trooper spots the player, takes a hit, leaves investigate) has to let go
 of the pose too, or they fight on frozen in the kneel.
 */
+static int s_wakeTarget[MAX_GENTITIES];		// [reviver]: downed ally number + 1 they're walking to
+static int s_wakeSkip[MAX_GENTITIES];		// [reviver]: downed ally number + 1 they couldn't reach
+static int s_wakeSkipUntil[MAX_GENTITIES];
+static int s_reviveClaim[MAX_GENTITIES];		// [downed]: reviver number + 1
+static int s_reviveClaimTime[MAX_GENTITIES];
+
+// another trooper is already on their way to wake this one, or kneeling by them
+static qboolean ST_ReviveClaimedByOther( const gentity_t *downed )
+{
+	const int claim = s_reviveClaim[downed->s.number] - 1;
+	if ( claim < 0 || claim == NPC->s.number || level.time - s_reviveClaimTime[downed->s.number] >= 20000 )
+	{
+		return qfalse;
+	}
+	gentity_t *other = &g_entities[claim];
+	return (qboolean)( other->inuse && other->health > 0 && other->NPC && !other->enemy && !G_IsNeutralized( other ) );
+}
+
+// the out-cold ally this trooper is on its way to, if the trip is still on
+static gentity_t *ST_WakeTarget( void )
+{
+	const int t = s_wakeTarget[NPC->s.number] - 1;
+	if ( t < 0 || t >= MAX_GENTITIES )
+	{
+		return NULL;
+	}
+	gentity_t *e = &g_entities[t];
+	if ( !e->inuse || !e->client || !e->NPC || e->health <= 0 || e->NPC->neutralState != NS_OUT_COLD
+		|| NPCInfo->tempBehavior != BS_INVESTIGATE
+		|| DistanceSquared( NPCInfo->investigateGoal, e->currentOrigin ) > 64.0f * 64.0f )
+	{
+		s_wakeTarget[NPC->s.number] = 0;
+		return NULL;
+	}
+	return e;
+}
+
 void ST_EndReviveKneel( void )
 {
+	TIMER_Remove( NPC, "reviveApproach" );
 	if ( !TIMER_Exists( NPC, "reviveKneel" ) && !TIMER_Exists( NPC, "reviveStand" ) )
 	{
 		return;
@@ -1085,7 +1193,8 @@ void NPC_BSST_Investigate( void )
 			}
 
 			//if ( level.alertEvents[alertEvent].ID != NPCInfo->lastAlertID )
-			{
+			if ( level.alertEvents[alertEvent].level >= AEL_DANGER || !ST_WakeTarget() )
+			{//(on the way to wake a buddy, only real danger turns them aside)
 				NPC_ST_InvestigateEvent( alertEvent, qtrue );
 			}
 		}
@@ -1108,20 +1217,66 @@ void NPC_BSST_Investigate( void )
 	//FIXME: else, look for new alerts
 
 	//See if we're searching for the noise's origin
-	if ( NPCInfo->localState == LSTATE_INVESTIGATE && (NPCInfo->goalEntity!=NULL) )
+	//(kneeling clears the goal, so a wake in progress keeps this going without one)
+	gentity_t *wakeNear = ST_WakeTarget();
+	if ( NPCInfo->localState == LSTATE_INVESTIGATE
+		&& ( NPCInfo->goalEntity != NULL || wakeNear || TIMER_Exists( NPC, "reviveKneel" ) ) )
 	{
-		//See if we're there
-		if ( !STEER::Reached(NPC, NPCInfo->goalEntity, 32, FlyingCreature(NPC) != qfalse) )
+		//See if we're there. Near a buddy we're waking counts: the body blocks the last few feet
+		const qboolean atBuddy = (qboolean)( TIMER_Exists( NPC, "reviveKneel" )
+			|| ( wakeNear && DistanceSquared( NPC->currentOrigin, wakeNear->currentOrigin ) <= 128.0f * 128.0f ) );
+		if ( !atBuddy && NPCInfo->goalEntity != NULL
+			&& !STEER::Reached(NPC, NPCInfo->goalEntity, 32, FlyingCreature(NPC) != qfalse) )
 		{
-			ucmd.buttons |= BUTTON_WALKING;
+			if ( !wakeNear )
+			{//a squadmate lying out cold: run, don't stroll
+				ucmd.buttons |= BUTTON_WALKING;
+			}
 
 			//Try and doMove there
 			if ( NPC_MoveToGoal( qtrue )  )
 			{
+				TIMER_Remove( NPC, "wakeStuck" );
 				//Bump our times
 				NPCInfo->investigateDebounceTime	= ( 1 + NPCInfo->awareState ) * 5000;
 				NPCInfo->pauseTime					= level.time;
 
+				NPC_UpdateAngles( qtrue, qtrue );
+				return;
+			}
+			gentity_t *wake = ST_WakeTarget();
+			if ( wake && DistanceSquared( NPC->currentOrigin, wake->currentOrigin ) > 128.0f * 128.0f )
+			{//no path to the buddy
+				if ( ST_StraightWalk( wake->currentOrigin, qtrue ) )
+				{//but the way is open: walk straight over
+					TIMER_Remove( NPC, "wakeStuck" );
+					NPCInfo->investigateDebounceTime = 5000;
+					NPCInfo->pauseTime = level.time;
+					NPC_UpdateAngles( qtrue, qtrue );
+					return;
+				}
+				if ( !TIMER_Exists( NPC, "wakeStuck" ) )
+				{//a squadmate in the way or a nav hiccup: give it a second before giving up
+					TIMER_Set( NPC, "wakeStuck", 1000 );
+				}
+				if ( !TIMER_Done( NPC, "wakeStuck" ) )
+				{
+					NPCInfo->pauseTime = level.time;
+					NPC_UpdateAngles( qtrue, qtrue );
+					return;
+				}
+				TIMER_Remove( NPC, "wakeStuck" );
+				//can't get there: leave that one for now (not every 10 s)
+				s_wakeSkip[NPC->s.number] = wake->s.number + 1;
+				s_wakeSkipUntil[NPC->s.number] = level.time + 15000;
+				s_wakeTarget[NPC->s.number] = 0;
+				if ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == NPC->s.number ) )
+				{
+					gi.Printf( "%s (%d) can't reach %s (%d) to wake them: no way there\n", NPC->NPC_type, NPC->s.number, wake->NPC_type, wake->s.number );
+				}
+				NPCInfo->localState = LSTATE_NONE;
+				NPCInfo->tempBehavior = BS_DEFAULT;
+				NPCInfo->goalEntity = UpdateGoal();
 				NPC_UpdateAngles( qtrue, qtrue );
 				return;
 			}
@@ -1130,16 +1285,34 @@ void NPC_BSST_Investigate( void )
 		//got there: a buddy lying here out cold -- kneel down (BOTH_CROUCH3), tend to them for a
 		//few seconds, stand back up (BOTH_UNCROUCH3), and they come round
 		gentity_t *downed = G_FindDownedAllyNear( NPC, 128.0f );
+		if ( downed && !TIMER_Exists( NPC, "reviveKneel" ) && ST_ReviveClaimedByOther( downed ) )
+		{//someone else is waking this one: stand guard over them instead of kneeling too
+			if ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == NPC->s.number ) )
+			{
+				gi.Printf( "%s (%d) stands guard: %s (%d) is already waking %s (%d)\n", NPC->NPC_type, NPC->s.number,
+					g_entities[s_reviveClaim[downed->s.number] - 1].NPC_type, s_reviveClaim[downed->s.number] - 1, downed->NPC_type, downed->s.number );
+			}
+			s_wakeTarget[NPC->s.number] = 0;
+			NPCInfo->goalEntity = NULL;
+			NPCInfo->localState = LSTATE_NONE;
+			ST_LookAround();
+			return;
+		}
 		if ( downed )
 		{
+			s_reviveClaim[downed->s.number] = NPC->s.number + 1;//mine
+			s_reviveClaimTime[downed->s.number] = level.time;
 			NPCInfo->pauseTime = level.time;//tending to them isn't "found nothing": don't give up mid-kneel
 			const float reach = NPC->maxs[0] + downed->maxs[0] + 8.0f;//right beside them
-			if ( !TIMER_Exists( NPC, "reviveKneel" )
+			if ( !TIMER_Exists( NPC, "reviveApproach" ) )
+			{//3 s to step up beside them, then kneel wherever they are
+				TIMER_Set( NPC, "reviveApproach", 3000 );
+			}
+			if ( !TIMER_Exists( NPC, "reviveKneel" ) && !TIMER_Done( NPC, "reviveApproach" )
 				&& DistanceHorizontalSquared( NPC->currentOrigin, downed->currentOrigin ) > reach * reach )
 			{//not there yet: walk up to them
 				NPCInfo->goalEntity = downed;
 				NPCInfo->goalRadius = reach - 4.0f;
-				ucmd.buttons |= BUTTON_WALKING;
 				if ( NPC_MoveToGoal( qtrue ) )
 				{
 					NPC_UpdateAngles( qtrue, qtrue );
@@ -1153,7 +1326,7 @@ void NPC_BSST_Investigate( void )
 			if ( !TIMER_Exists( NPC, "reviveKneel" ) )
 			{//kneel; the anim stops on its last frame and stays there (infinite timers)
 				NPC_SetAnim( NPC, SETANIM_BOTH, BOTH_CROUCH3, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
-				TIMER_Set( NPC, "reviveKneel", PM_AnimLength( NPC->client->clientInfo.animFileIndex, BOTH_CROUCH3 ) + 4000 );
+				TIMER_Set( NPC, "reviveKneel", PM_AnimLength( NPC->client->clientInfo.animFileIndex, BOTH_CROUCH3 ) + 2000 );
 				NPC->client->ps.torsoAnimTimer = NPC->client->ps.legsAnimTimer = Q3_INFINITE;
 			}
 			else if ( !TIMER_Done( NPC, "reviveKneel" ) )
@@ -1173,6 +1346,7 @@ void NPC_BSST_Investigate( void )
 			{//and they come round
 				TIMER_Remove( NPC, "reviveKneel" );
 				TIMER_Remove( NPC, "reviveStand" );
+				TIMER_Remove( NPC, "reviveApproach" );
 				G_ReviveNeutralized( downed, NPC );
 				NPCInfo->localState = LSTATE_NONE;
 			}
@@ -1204,8 +1378,6 @@ A trooper with nothing to fight who sees a squadmate lying out cold walks over a
 (NPC_BSST_Investigate kneels and revives once they're beside the body). One helper per body at a
 time. Before this a revive only happened when an alert they investigated happened to land near the body.
 */
-static int s_reviveClaim[MAX_GENTITIES];		// [downed]: reviver number + 1
-static int s_reviveClaimTime[MAX_GENTITIES];
 static qboolean ST_SeekDownedAlly( void )
 {
 	if ( !(NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) || (NPCInfo->scriptFlags&SCF_IGNORE_ALERTS)
@@ -1241,14 +1413,13 @@ static qboolean ST_SeekDownedAlly( void )
 		{
 			continue;
 		}
-		const int claim = s_reviveClaim[e->s.number] - 1;
-		if ( claim >= 0 && claim != NPC->s.number && level.time - s_reviveClaimTime[e->s.number] < 20000 )
-		{
-			const gentity_t *other = &g_entities[claim];
-			if ( other->inuse && other->health > 0 && other->NPC && !other->enemy && !G_IsNeutralized( (gentity_t *)other ) )
-			{//someone's already on their way
-				continue;
-			}
+		if ( s_wakeSkip[NPC->s.number] == e->s.number + 1 && level.time < s_wakeSkipUntil[NPC->s.number] )
+		{//couldn't get to this one a moment ago
+			continue;
+		}
+		if ( ST_ReviveClaimedByOther( e ) )
+		{//someone's already on their way
+			continue;
 		}
 		const float dist = DistanceSquared( e->currentOrigin, NPC->currentOrigin );
 		if ( dist >= bestDist )
@@ -1279,6 +1450,7 @@ static qboolean ST_SeekDownedAlly( void )
 		return qfalse;
 	}
 	VectorCopy( best->currentOrigin, NPCInfo->investigateGoal );
+	s_wakeTarget[NPC->s.number] = best->s.number + 1;
 	NPC_SetMoveGoal( NPC, NPCInfo->investigateGoal, 32, qtrue );
 	NPCInfo->localState = LSTATE_INVESTIGATE;
 	NPCInfo->tempBehavior = BS_INVESTIGATE;
@@ -2491,9 +2663,11 @@ void NPC_BSST_Attack( void )
 		}
 		else if ( !TIMER_Done( NPC, "coverHold" ) )
 		{
-			if ( AI_NerveEffective( NPC ) >= 70 )
+			if ( AI_NerveEffective( NPC ) >= Q_max( 70, NPCInfo->nerveBase + 15 ) )
 			{//nerve surged — break cover and push (cleanup happens above next frame)
+			 //(above their own base: allies start at 70, and broke cover the frame they took it)
 				TIMER_Set( NPC, "coverHold", -1 );
+				TIMER_Set( NPC, "coverSurge", 3000 );//(the brain doesn't pick cover again straight away)
 			}
 			else
 			{

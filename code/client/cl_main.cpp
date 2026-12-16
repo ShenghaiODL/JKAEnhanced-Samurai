@@ -784,15 +784,27 @@ void CL_Frame ( int msec,float fractionMsec ) {
 
 	// if recording an avi, lock to a fixed fps
 	static int aviFrame = 0;
+	static int aviTake = -1;
 	if ( !cl_avidemo->integer ) {
 		aviFrame = 0;
+		aviTake = -1;
 	}
 	if ( cl_avidemo->integer ) {
-		// save the current screen. JKEnhanced: numbered files (screenshots/avi00000.jpg, ...); the
-		// silent timestamped name only changes once a second, so all but one frame a second were lost.
-		// cl_avidemoFrames N stops by itself after N frames.
+		// save the current screen. JKEnhanced: numbered files; the silent timestamped name only changes
+		// once a second, so all but one frame a second were lost. Each recording gets its own folder
+		// (screenshots/avi_000/00000.jpg, avi_001/...) so it doesn't overwrite the last, and the frames
+		// don't print "Wrote ...". cl_avidemoFrames N stops by itself after N frames.
+		const char *ext = cl_avidemo->integer > 0 ? "jpg" : "tga";
+		if ( aviTake < 0 ) {
+			for ( aviTake = 0; aviTake < 999; aviTake++ ) {
+				if ( FS_ReadFile( va( "screenshots/avi_%03d/00000.%s", aviTake, ext ), NULL ) <= 0 ) {
+					break;
+				}
+			}
+			Com_Printf( "cl_avidemo: recording to screenshots/avi_%03d/\n", aviTake );
+		}
 		if ( cls.state == CA_ACTIVE ) {
-			Cbuf_ExecuteText( EXEC_NOW, va( "%s avi%05d\n", cl_avidemo->integer > 0 ? "screenshot" : "screenshot_tga", aviFrame++ ) );
+			Cbuf_ExecuteText( EXEC_NOW, va( "%s avi_%03d/%05d silent\n", cl_avidemo->integer > 0 ? "screenshot" : "screenshot_tga", aviTake, aviFrame++ ) );
 		}
 		// fixed time for next frame
 		if (cl_avidemo->integer > 0) {

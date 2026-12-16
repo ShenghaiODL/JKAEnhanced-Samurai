@@ -4420,6 +4420,50 @@ static void CG_ForcePushBodyBlur( centity_t *cent, const vec3_t origin, vec3_t t
 	}
 }
 
+/*
+CG_LightningIntoBlade (JKEnhanced)
+
+The caster's Lightning was stopped by a blade in the last moment (ForceLightningDamage): draw the
+bolts from the hand into points along that blade. Returns qtrue if it did.
+*/
+extern int g_lightningBlockedBy[MAX_GENTITIES];
+extern int g_lightningBlockedTime[MAX_GENTITIES];
+static qboolean CG_LightningIntoBlade( centity_t *cent )
+{
+	const int n = cent->currentState.number;
+	const int by = g_lightningBlockedBy[n] - 1;
+	const int age = cg.time - g_lightningBlockedTime[n];
+	if ( by < 0 || by >= ENTITYNUM_WORLD || age < -200 || age > 150 )
+	{//(the clocks can differ a little; a big gap is a load or old news)
+		return qfalse;
+	}
+	const gentity_t *blocker = &g_entities[by];
+	if ( !blocker->inuse || !blocker->client || blocker->client->ps.saberInFlight
+		|| blocker->client->ps.saber[0].blade[0].length <= 0 )
+	{
+		return qfalse;
+	}
+	//a few new bolts every 50 ms, each lasting a little longer, so it doesn't depend on frame rate
+	static int s_next[MAX_GENTITIES];
+	if ( cg.time >= s_next[n] || s_next[n] - cg.time > 50 )
+	{
+		s_next[n] = cg.time + 50;
+		const bladeInfo_t *blade = &blocker->client->ps.saber[0].blade[0];
+		vec3_t start, end, rgb = { 0.6f, 0.7f, 1.0f };
+		VectorCopy( cent->gent->client->renderInfo.handLPoint, start );
+		for ( int i = 0; i < 3; i++ )
+		{
+			VectorMA( blade->muzzlePoint, blade->length * Q_flrand( 0.2f, 0.9f ), blade->muzzleDir, end );
+			FX_AddElectricity( -1, start, end,
+				2.0f, 3.0f, 0.0f,
+				1.0f, 0.4f, 0.0f,
+				rgb, rgb, 0.0f,
+				4.0f, 80 + Q_irand( 0, 40 ), cgs.media.boltShader, FX_ALPHA_LINEAR | FX_SIZE_LINEAR | FX_BRANCH | FX_TAPER, -1, -1 );
+		}
+	}
+	return qtrue;
+}
+
 static void CG_ForceElectrocution( centity_t *cent, const vec3_t origin, vec3_t tempAngles, qhandle_t shader, qboolean alwaysDo = qfalse )
 {
 	// Undoing for now, at least this code should compile if I ( or anyone else ) decides to work on this effect
@@ -5093,7 +5137,9 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, centity_t *cen
 			{//a ghost of the real body flickers through (the stock chrome cloakedShader goes white on rend2)
 				ent->renderfx |= RF_ALPHA_FADE;
 				ent->shaderRGBA[0] = ent->shaderRGBA[1] = ent->shaderRGBA[2] = 255;
-				ent->shaderRGBA[3] = (byte)Q_irand( 50, 110 );
+				//a new strength every 50 ms, not every frame (it flickered faster at high frame rates)
+				const unsigned int step = (unsigned int)( cg.time / 50 ) * 2654435761u + (unsigned int)cent->currentState.number * 40503u;
+				ent->shaderRGBA[3] = (byte)( 50 + ( ( step >> 16 ) % 61 ) );
 				ent->customShader = 0;
 				cgi_R_AddRefEntityToScene( ent );
 			}
@@ -9522,20 +9568,31 @@ SkipTrueView:
 
 			if ( cent->gent->client->ps.forcePowersActive&(1<<FP_LIGHTNING) )
 			{//doing the electrocuting
-				//FIXME: if the target is absorbing or blocking lightning w/saber, draw a beam from my hand to his (hand?chest?saber?)
 				vec3_t tAng, fxDir;
 				VectorCopy( cent->lerpAngles, tAng );
-				if ( cent->gent->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_2 )
+				const qboolean intoBlade = CG_LightningIntoBlade( cent );
+				if ( intoBlade && cent->gent->client->ps.forcePowerLevel[FP_LIGHTNING] <= FORCE_LEVEL_2 )
+				{//a single stream stopped by a blade: it all goes into the blade
+				}
+				else if ( cent->gent->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_2 )
 				{//arc
-					vec3_t	fxAxis[3];
-					AnglesToAxis( tAng, fxAxis );
-					theFxScheduler.PlayEffect( cgs.effects.forceLightningWide, cent->gent->client->renderInfo.handLPoint, fxAxis );
-					if ( cent->gent->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING
-						|| cent->gent->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START
-						|| cent->gent->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD
-						|| cent->gent->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE )
-					{//jackin' 'em up, Palpatine-style
-						theFxScheduler.PlayEffect( cgs.effects.forceLightningWide, cent->gent->client->renderInfo.handRPoint, fxAxis );
+					static int s_arcNext[MAX_GENTITIES];
+					const int cn = cent->currentState.number;
+					//a blade is taking it: the wide arc only now and then, so the bolts into the blade show
+					const qboolean thin = (qboolean)( intoBlade && cg.time < s_arcNext[cn] && s_arcNext[cn] - cg.time <= 600 );
+					if ( !thin )
+					{
+						s_arcNext[cn] = cg.time + 600;//(each burst lingers a few hundred ms, so 150 still looked solid)
+						vec3_t	fxAxis[3];
+						AnglesToAxis( tAng, fxAxis );
+						theFxScheduler.PlayEffect( cgs.effects.forceLightningWide, cent->gent->client->renderInfo.handLPoint, fxAxis );
+						if ( cent->gent->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING
+							|| cent->gent->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START
+							|| cent->gent->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+							|| cent->gent->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE )
+						{//jackin' 'em up, Palpatine-style
+							theFxScheduler.PlayEffect( cgs.effects.forceLightningWide, cent->gent->client->renderInfo.handRPoint, fxAxis );
+						}
 					}
 				}
 				else

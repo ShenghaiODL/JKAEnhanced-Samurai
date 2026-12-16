@@ -2465,7 +2465,7 @@ void WP_PerfectParrySuccess( gentity_t *self, vec3_t impactPoint, vec3_t normal 
 static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int saberNum, int bladeNum, qboolean heavy, int attackPower )
 {
 	static int	s_stopBy[MAX_GENTITIES];
-	static int	s_stopMove[MAX_GENTITIES];
+	static int	s_stopSwing[MAX_GENTITIES];//the attacker's swing id (a repeat of the same move is a new swing)
 	static int	s_stopTime[MAX_GENTITIES];
 	playerState_t	*aps = &attacker->client->ps;
 	playerState_t	*dps = &defender->client->ps;
@@ -2493,13 +2493,13 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 	}
 
 	//once per swing: the blade stays in contact for several frames
-	if ( s_stopBy[d] == attacker->s.number + 1 && s_stopMove[d] == aps->saberMove
+	if ( s_stopBy[d] == attacker->s.number + 1 && s_stopSwing[d] == s_swingId[attacker->s.number]
 		&& level.time >= s_stopTime[d] && level.time - s_stopTime[d] < 1000 )
 	{
 		return deflected;
 	}
 	s_stopBy[d] = attacker->s.number + 1;
-	s_stopMove[d] = aps->saberMove;
+	s_stopSwing[d] = s_swingId[attacker->s.number];
 	s_stopTime[d] = level.time;
 	//how many swings in a row this guard has stopped: an NPC answers after enough (Jedi_PhraseThink)
 	s_stopsTaken[d] = ( level.time < s_stopsTime[d] || level.time - s_stopsTime[d] > 3000 ) ? 1 : s_stopsTaken[d] + 1;
@@ -2700,7 +2700,7 @@ static void WP_SaberDepthAdd( int entNum, int loc, float depth )
 	}
 }
 
-#define BLADE_DEBUG_MS	4000	//how long g_debugBlade's lines stay up
+#define BLADE_DEBUG_MS	( g_debugBlade->integer > 1 ? g_debugBlade->integer : 4000 )	//how long g_debugBlade's lines stay up: 1 = 4 s, more = that many ms
 
 /*
 WP_SaberBodyDepth
@@ -2925,13 +2925,15 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 			s_depth[v][0], s_depth[v][1], coreDepth, limbDepth, hitLoc,
 			limb ? " limb" : " core", down ? " DOWN" : ( through ? " through" : "" ),
 			cut == CUT_GRAZE ? "GRAZE" : ( cut == CUT_LIMB ? "LIMB" : "KILL" ), note,
-			cut <= s_level[v] ? " (no worse than this swing has done)" : "" );
+			cut < s_level[v] ? " (no worse than this swing has done)" : "" );
 	}
-	if ( cut <= s_level[v] )
+	if ( cut < s_level[v] )
 	{
 		return CUT_NONE;
 	}
 
+	//the same grade can still grow: a touch that goes deeper becomes a shallow cut, and a limb
+	//graze that reaches the torso becomes a torso cut. Only the difference is taken.
 	int take;
 	if ( isPlayer )
 	{
@@ -2952,6 +2954,21 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 		//a touch (under SABER_TOUCH_DEPTH) takes a sixth, wherever it lands
 		const float part = ( cut == CUT_GRAZE && total < SABER_TOUCH_DEPTH ) ? 6.0f : ( ( cut == CUT_GRAZE && !limb ) ? 2.0f : 3.0f );
 		take = (int)ceil( ( stage ? stage : victim->max_health ) / part ) - s_dealt[v];
+	}
+	if ( cut == s_level[v] )
+	{
+		if ( take <= 0 || ( cut == CUT_KILL && victim->s.number >= MAX_CLIENTS ) )
+		{//(a kill cut lands once a swing, even on someone who can't die)
+			if ( g_debugDamage->integer )
+			{
+				gi.Printf( "cut: no deeper than this swing has already cut\n" );
+			}
+			return CUT_NONE;
+		}
+		if ( g_debugDamage->integer )
+		{
+			gi.Printf( "cut: went deeper, %d more\n", take );
+		}
 	}
 	take = Q_max( 1, take );
 	s_level[v] = cut;
@@ -3367,8 +3384,10 @@ static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int 
 		return qfalse;
 	}
 	if ( !( PM_SaberInAttack( aps->saberMove ) || PM_SaberInSpecialAttack( aps->torsoAnim ) )
-		|| !( PM_SaberInAttack( vps->saberMove ) || PM_SaberInSpecialAttack( vps->torsoAnim ) ) )
-	{//both have to be in a live strike
+		|| !( PM_SaberInAttack( vps->saberMove ) || PM_SaberInSpecialAttack( vps->torsoAnim )
+			|| PM_SaberInTransitionAny( vps->saberMove ) ) )
+	{//a live strike, meeting a live strike or a blade on its way between strikes
+	 //(a transition isn't a guard, but the blade is still there: the swing came off it through his)
 		return qfalse;
 	}
 	const bladeInfo_t *ab = &aps->saber[saberNum].blade[bladeNum];
@@ -3417,12 +3436,15 @@ static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int 
 	vps->saberEventFlags |= SEF_BLOCKED;
 	if ( !already )
 	{
+		extern void Jedi_PhraseBreak( gentity_t *npc );
+		Jedi_PhraseBreak( attacker );//neither side keeps a queued swing out of the clash
+		Jedi_PhraseBreak( victim );
 		vec3_t up = { 0, 0, 1 };
 		WP_SaberBlockEffect( attacker, saberNum, bladeNum, best, up, qfalse );
 		WP_SaberBlockSound( attacker, victim, saberNum, bladeNum );
 		if ( g_debugBlock && g_debugBlock->integer && ( attacker->s.number == 0 || victim->s.number == 0 ) )
 		{
-			gi.Printf( "[%d] " S_COLOR_CYAN "TRADE CLASH" S_COLOR_WHITE " %s and %s were both striking, blades %.1f apart: both bounce\n",
+			gi.Printf( "[%d] " S_COLOR_CYAN "TRADE CLASH" S_COLOR_WHITE " %s and %s met mid-swing, blades %.1f apart: both bounce, phrases end\n",
 				level.time, attacker->NPC_type ? attacker->NPC_type : "player", victim->NPC_type ? victim->NPC_type : "player", bestDist );
 		}
 	}
@@ -4999,6 +5021,66 @@ qboolean G_InCinematicSaberAnim( gentity_t *self )
 //JKEnhanced saber rules: a lightsaber isn't stopped by walls or floors. If the world is what this
 //trace hit, look again without it for someone the blade reaches (a blade dragged along the floor
 //used to miss the man lying on it). Nobody behind a wall: the two fighters need a clear line.
+//is there a wall between the attacker and who (or whose saber) a blade trace hit? From the body,
+//or failing that from the hilt (a blade over a low rail still reaches)
+static qboolean WP_SaberWallBetween( const gentity_t *attacker, const gentity_t *hit )
+{
+	const gentity_t *who = hit;
+	if ( who && !who->client && (who->contents&CONTENTS_LIGHTSABER) && who->owner && who->owner->client )
+	{
+		who = who->owner;//(their saber: is its wielder on this side?)
+	}
+	if ( !who || who == attacker || !attacker || !attacker->client
+		|| ( !who->client && who->s.eType != ET_MISSILE && who->s.eType != ET_ITEM ) )
+	{//(brush entities' origins can be anywhere: not tested)
+		return qfalse;
+	}
+	//(a thrown thermal, mine or item is tested where it lies)
+	trace_t clear;
+	gi.trace( &clear, attacker->currentOrigin, NULL, NULL, who->currentOrigin, attacker->s.number, MASK_SOLID, (EG2_Collision)0, 0 );
+	if ( clear.fraction >= 1.0f || clear.entityNum == who->s.number )
+	{
+		return qfalse;
+	}
+	//any lit blade's hilt with a clear line will do (staffs and dual sabers)
+	const playerState_t *ps = &attacker->client->ps;
+	for ( int s = 0; s < ( ps->dualSabers ? 2 : 1 ); s++ )
+	{
+		for ( int b = 0; b < ps->saber[s].numBlades; b++ )
+		{
+			if ( !ps->saber[s].blade[b].active )
+			{
+				continue;
+			}
+			gi.trace( &clear, ps->saber[s].blade[b].muzzlePoint, NULL, NULL, who->currentOrigin, attacker->s.number, MASK_SOLID, (EG2_Collision)0, 0 );
+			if ( clear.fraction >= 1.0f || clear.entityNum == who->s.number )
+			{
+				return qfalse;
+			}
+		}
+	}
+	return qtrue;
+}
+
+//saber rules: a blade point already through a thin wall, in the open air beyond it, cuts no one there
+static qboolean WP_SaberHitThroughWall( trace_t *tr, const gentity_t *attacker )
+{
+	if ( !WP_SaberRules() || !attacker || !attacker->client || attacker->client->ps.saberInFlight
+		|| tr->entityNum >= ENTITYNUM_WORLD )
+	{
+		return qfalse;
+	}
+	if ( !WP_SaberWallBetween( attacker, &g_entities[tr->entityNum] ) )
+	{
+		return qfalse;
+	}
+	if ( g_debugDamage->integer )
+	{
+		gi.Printf( "saber: %s's blade reached %d through a wall, no hit\n", attacker->NPC_type ? attacker->NPC_type : "player", tr->entityNum );
+	}
+	return qtrue;
+}
+
 static void WP_SaberTracePastWorld( trace_t *tr, const gentity_t *attacker, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int mask, EG2_Collision g2 )
 {
 	if ( tr->entityNum != ENTITYNUM_WORLD || !WP_SaberRules() || !attacker || !attacker->client || attacker->client->ps.saberInFlight )
@@ -5020,11 +5102,20 @@ static void WP_SaberTracePastWorld( trace_t *tr, const gentity_t *attacker, cons
 	{
 		return;
 	}
-	trace_t clear;
-	gi.trace( &clear, attacker->currentOrigin, NULL, NULL, who->currentOrigin, attacker->s.number, MASK_SOLID, (EG2_Collision)0, 0 );
-	if ( clear.fraction >= 1.0f )
+	if ( !WP_SaberWallBetween( attacker, who ) )
 	{
 		*tr = tr2;
+	}
+	else if ( g_debugDamage->integer && ( attacker->s.number == 0 || who->s.number == 0 ) )
+	{//(said so the video can be checked: a wall stood between the fighters, so the blade stopped at it)
+		static int lastWallPrint = -1000;
+		if ( level.time - lastWallPrint > 300 || level.time < lastWallPrint )
+		{
+			lastWallPrint = level.time;
+			gi.Printf( "saber: %s's blade stopped at a wall - %s is on the far side of it (%s)\n",
+				attacker->NPC_type ? attacker->NPC_type : "player", who->NPC_type ? who->NPC_type : "player",
+				tr2.entityNum == who->s.number ? "body" : "blade" );
+		}
 	}
 }
 
@@ -5127,7 +5218,14 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 	{
 		const vec3_t fatMins = { -useRadiusForDamage, -useRadiusForDamage, -useRadiusForDamage };
 		const vec3_t fatMaxs = { useRadiusForDamage, useRadiusForDamage, useRadiusForDamage };
-		WP_SaberTracePastWorld( &tr, attacker, start, fatMins, fatMaxs, end2, mask, noGhoul ? G2_NOCOLLIDE : G2_COLLIDE );
+		if ( dmg > 0 )
+		{//(a blade doing no damage needn't look past the wall for someone)
+			WP_SaberTracePastWorld( &tr, attacker, start, fatMins, fatMaxs, end2, mask, noGhoul ? G2_NOCOLLIDE : G2_COLLIDE );
+		}
+	}
+	if ( WP_SaberHitThroughWall( &tr, attacker ) )
+	{
+		return qfalse;
 	}
 	if ( tr.entityNum == ENTITYNUM_WORLD )
 	{
@@ -5254,7 +5352,14 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 				//re-try the trace without checking for lightsabers
 				//(JKEnhanced saber rules: no guard in the way - against the model, so the cut lands where the blade is)
 				gi.trace ( &tr, start, NULL, NULL, end2, ignore, mask&~CONTENTS_LIGHTSABER, ( guardMiss && !noGhoul ) ? G2_COLLIDE : G2_NOCOLLIDE, 10 );
-				WP_SaberTracePastWorld( &tr, attacker, start, NULL, NULL, end2, mask&~CONTENTS_LIGHTSABER, ( guardMiss && !noGhoul ) ? G2_COLLIDE : G2_NOCOLLIDE );
+				if ( dmg > 0 )
+				{
+					WP_SaberTracePastWorld( &tr, attacker, start, NULL, NULL, end2, mask&~CONTENTS_LIGHTSABER, ( guardMiss && !noGhoul ) ? G2_COLLIDE : G2_NOCOLLIDE );
+				}
+				if ( WP_SaberHitThroughWall( &tr, attacker ) )
+				{
+					return qfalse;
+				}
 				if ( tr.entityNum == ENTITYNUM_WORLD )
 				{
  					return qtrue;
@@ -8105,8 +8210,8 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 		{//add some damage if raged
 			baseDamage += ent->client->ps.forcePowerLevel[FP_RAGE] * 5.0f;
 		}
-		else if ( ent->client->ps.forceRageRecoveryTime )
-		{//halve it if recovering
+		else if ( ent->client->ps.forceRageRecoveryTime > level.time )
+		{//halve it if recovering (JKEnhanced: it checked the stamp was set, so one Rage halved it for good)
 			baseDamage *= 0.5f;
 		}
 	}
@@ -8957,7 +9062,8 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 					{//saber collided when not attacking, parry it
 						if ( !PM_SaberInBrokenParry( hitOwner->client->ps.saberMove ) )
 						{//not currently in a broken parry
-							if ( ent->client->ps.saberInFlight && ( WP_InPerfectParryWindowVs( hitOwner, ent, qfalse ) || WP_NPCPerfectParry( hitOwner ) ) )
+							if ( ent->client->ps.saberInFlight && ( WP_InPerfectParryWindowVs( hitOwner, ent, qfalse )
+								|| ( WP_NPCPerfectParry( hitOwner ) && !WP_SaberRules() ) ) )//(saber rules: an NPC's read only deflects it - it never leaves you without your saber)
 							{//a perfectly-timed block against a thrown saber disarms the thrower
 								WP_PerfectParryReward( hitOwner, ent, qfalse, qtrue );	//Force + riposte; no stagger (they're out of reach)
 								WP_PerfectParrySuccess( hitOwner, saberHitLocation, saberHitNormal );
@@ -15149,6 +15255,31 @@ void ForceLightning( gentity_t *self )
 	WP_ForcePowerStart( self, FP_LIGHTNING, self->client->ps.torsoAnimTimer );
 }
 
+//who last stopped this caster's Lightning with a blade (+1), and when. Read by cgame (same module)
+//to draw the bolts into the blade. Not saved.
+int g_lightningBlockedBy[MAX_GENTITIES];
+int g_lightningBlockedTime[MAX_GENTITIES];
+
+//can this saber user take caster's Lightning on the blade right now? (also used by the NPC's
+//choice to stand and take it, Jedi_EvasionSaber, so the two always agree)
+qboolean WP_SaberCanTakeLightning( gentity_t *ent, gentity_t *caster )
+{
+	return (qboolean)( ent->client //a client
+		&& ent->s.weapon == WP_SABER
+		&& !ent->client->ps.saberInFlight//saber in hand
+		&& ( ent->client->ps.saberMove == LS_READY || PM_SaberInParry( ent->client->ps.saberMove ) || PM_SaberInReturn( ent->client->ps.saberMove ) )//not attacking with saber
+		&& (ent->s.number || g_saberAutoBlocking->integer || ent->client->ps.saberBlockingTime > level.time)//actually holding block (NPCs have no manual block button, so the pose check above is their whole signal)
+		&& (ent->s.number != 0 || ent->client->ps.forcePower > 0)//player with no force power left can't block it
+		&& InFOV( caster->currentOrigin, ent->currentOrigin, ent->client->ps.viewangles, 20, 35 ) //caster is in front of them
+		&& !PM_InKnockDown( &ent->client->ps ) //they're not in a knockdown
+		&& !PM_SuperBreakLoseAnim( ent->client->ps.torsoAnim )
+		&& !PM_SuperBreakWinAnim( ent->client->ps.torsoAnim )
+		&& !PM_SaberInSpecialAttack( ent->client->ps.torsoAnim )
+		&& !PM_InSpecialJump( ent->client->ps.torsoAnim )
+		&& ( !WP_SaberRules() || WP_SaberOpenTime( ent ) <= 0 )//(saber rules: an Open fighter has no guard to raise)
+		&& (!ent->s.number||(ent->NPC&&ent->NPC->rank>=RANK_LT_COMM)) );//the player or a tough jedi/reborn
+}
+
 void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, float dist, float dot, vec3_t impactPoint )
 {
 	
@@ -15164,7 +15295,10 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 	{
 		if ( !traceEnt->client || traceEnt->client->playerTeam != self->client->playerTeam || self->enemy == traceEnt || traceEnt->enemy == self )
 		{//an enemy or object
-			G_DamageGuard( traceEnt, self, 4 );	//lightning wears down saber guard per zap tick
+			if ( !WP_SaberRules() )
+			{//(saber rules: only a blade raised against it pays, below)
+				G_DamageGuard( traceEnt, self, 4 );	//lightning wears down saber guard per zap tick
+			}
 			if ( traceEnt->NPC )
 			{//(debounced, so the per-tick calls don't pile up)
 				AI_NerveEvent( traceEnt, NE_FORCE_ON_ME, 1.0f, self );
@@ -15264,20 +15398,10 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 			}
 			else if ( traceEnt->s.weapon == WP_SABER )
 			{//saber can block lightning
-				if ( traceEnt->client //a client
-					&& !traceEnt->client->ps.saberInFlight//saber in hand
-					&& ( traceEnt->client->ps.saberMove == LS_READY || PM_SaberInParry( traceEnt->client->ps.saberMove ) || PM_SaberInReturn( traceEnt->client->ps.saberMove ) )//not attacking with saber
-					&& (traceEnt->s.number || g_saberAutoBlocking->integer || traceEnt->client->ps.saberBlockingTime > level.time)//actually holding block (NPCs have no manual block button, so the pose check above is their whole signal)
-					&& (traceEnt->s.number != 0 || traceEnt->client->ps.forcePower > 0)//player with no force power left can't block it
-					&& InFOV( self->currentOrigin, traceEnt->currentOrigin, traceEnt->client->ps.viewangles, 20, 35 ) //I'm in front of them
-					&& !PM_InKnockDown( &traceEnt->client->ps ) //they're not in a knockdown
-					&& !PM_SuperBreakLoseAnim( traceEnt->client->ps.torsoAnim )
-					&& !PM_SuperBreakWinAnim( traceEnt->client->ps.torsoAnim )
-					&& !PM_SaberInSpecialAttack( traceEnt->client->ps.torsoAnim )
-					&& !PM_InSpecialJump( traceEnt->client->ps.torsoAnim )
-					&& (!traceEnt->s.number||(traceEnt->NPC&&traceEnt->NPC->rank>=RANK_LT_COMM)) )//the player or a tough jedi/reborn
+				if ( WP_SaberCanTakeLightning( traceEnt, self ) )
 				{
-					if ( Q_irand( 0, traceEnt->client->ps.forcePowerLevel[FP_SABER_DEFENSE]*3 ) > 0 )//more of a chance of defending if saber defense is high
+					if ( WP_SaberRules()//(saber rules: a raised blade takes all of it; the guard pays instead)
+						|| Q_irand( 0, traceEnt->client->ps.forcePowerLevel[FP_SABER_DEFENSE]*3 ) > 0 )//more of a chance of defending if saber defense is high
 					{
 						dmg = 0;
 					}
@@ -15296,7 +15420,19 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 							traceEnt->client->ps.forcePowerDebounce[FP_SABER_DEFENSE] = level.time + parryReCalcTime;
 						}
 						traceEnt->client->ps.weaponTime = Q_irand( 100, 300 );//hold this move - can't attack! - FIXME: unless dual sabers?
-						if ( traceEnt->s.number == 0 )
+						if ( WP_SaberRules() )
+						{//the blade takes the stream: the guard pays what the caster pays to hold it, player and NPC alike
+							//(1 a tick for the single stream; the L3 arc is spread out, so 1 every other tick)
+							static int s_arcPaid[MAX_GENTITIES];
+							const int bn = traceEnt->s.number;
+							if ( self->client->ps.forcePowerLevel[FP_LIGHTNING] <= FORCE_LEVEL_2
+								|| level.time - s_arcPaid[bn] >= 100 || level.time < s_arcPaid[bn] )
+							{
+								s_arcPaid[bn] = level.time;
+								WP_SaberGuardPay( traceEnt, self, 1 );
+							}
+						}
+						else if ( traceEnt->s.number == 0 )
 						{//tanking the stream costs the player force power per tick, same rate the caster pays to sustain it (forcePowerNeeded[FP_LIGHTNING])
 							WP_ForcePowerDrain( traceEnt, FP_SABER_DEFENSE, forcePowerNeeded[FP_LIGHTNING] );
 						}
@@ -15375,6 +15511,9 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 				else if (blockedWithSaber)
 				{
 					traceEnt->client->ps.powerups[PW_SHOCKED] = 0;
+					//the caster's bolts end on this blade (CG_LightningIntoBlade)
+					g_lightningBlockedBy[self->s.number] = traceEnt->s.number + 1;
+					g_lightningBlockedTime[self->s.number] = level.time;
 					vec3_t	end, fwd, right, up;
 					VectorNegate(dir, fwd);
 					

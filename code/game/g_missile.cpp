@@ -30,6 +30,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "b_local.h"
 
 extern cvar_t	*g_debugDamage;
+extern cvar_t	*g_npcForcePool;
+extern int WP_SaberOpenTime( gentity_t *ent );
 
 #ifdef _DEBUG
 	#include <float.h>
@@ -999,6 +1001,7 @@ extern qboolean WP_InPerfectParryWindow( const gentity_t *self );
 extern qboolean WP_InPerfectParryWindowVs( const gentity_t *self, const gentity_t *attacker, qboolean missile );
 extern void WP_PerfectParrySuccess( gentity_t *self, vec3_t impactPoint, vec3_t normal );
 extern int WP_SaberBlockForceCost( gentity_t *self, qboolean missileBlock );
+extern void WP_SaberGuardCost( gentity_t *ent, gentity_t *attacker, int cost );
 extern int WP_SaberPerfectParryRefund( gentity_t *self, qboolean missileBlock );
 extern void WP_ForcePowerDrain( gentity_t *self, forcePowers_t forcePower, int overrideAmt );
 extern qboolean WP_SaberGuardUp( gentity_t *ent );
@@ -1137,6 +1140,10 @@ extern qboolean WP_SaberGuardUp( gentity_t *ent );
 						{//(saber rules: deflecting a bolt doesn't pause Force regen - hold guard and recover)
 							other->owner->client->ps.forcePowerRegenDebounceTime = level.time + 1500;
 						}
+					}
+					else if ( other->owner && other->owner->NPC && other->owner->client && WP_SaberRules() )
+					{//saber rules: an NPC's guard pays for a deflect too (at zero they go Open, and the next one lands)
+						WP_SaberGuardCost( other->owner, ent->owner, WP_SaberBlockForceCost( other->owner, qtrue ) );
 					}
 					G_MissileReflectEffect( ent, met, trace->plane.normal );
 					return;
@@ -1683,7 +1690,13 @@ void G_RunMissile( gentity_t *ent )
 					// Player with FP blocks all frontal shots; NPCs and zero-FP players use the miss-chance
 					const qboolean playerHasFP =
 						((!other->owner->s.number && other->owner->client->ps.forcePower > 0) ? qtrue : qfalse);
-					if ( (!playerHasFP && Q_irand( 0, (other->owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE]*other->owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE]) ) == 0)
+					//saber rules: an NPC blocks the same way, every frontal shot while it has a guard (not
+					//Open, Force left), and pays for each one below. No roll.
+					const qboolean npcRule = (qboolean)( WP_SaberRules() && other->owner->s.number && other->owner->NPC );
+					const qboolean npcGuard = (qboolean)( npcRule && WP_SaberOpenTime( other->owner ) <= 0
+						&& ( other->owner->client->ps.forcePower > 0 || !g_npcForcePool->integer ) );
+					if ( ( !playerHasFP && !npcGuard
+							&& ( npcRule || Q_irand( 0, (other->owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE]*other->owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE]) ) == 0 ) )
 						|| !G_MissileInFront( ent, other->owner ) )
 					{//Jedi cannot block shots from behind!
 						//re-trace from here, ignoring the lightsaber. (Only one entity can be passed to the trace, and

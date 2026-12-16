@@ -122,6 +122,12 @@ qboolean AI_JediEnemyOpen( const gentity_t *npc )
 	return qfalse;
 }
 
+// down on the ground or Open: no Force until they're back up
+static qboolean SelfDown( gentity_t *npc )
+{
+	return (qboolean)( PM_InKnockDown( &npc->client->ps ) || WP_SaberOpenTime( npc ) > 0 );
+}
+
 static float ForceFrac( const gentity_t *ent )
 {
 	if ( !ent || !ent->client || ent->client->ps.forcePowerMax <= 0 )
@@ -220,6 +226,15 @@ static int EngagedOthers( const gentity_t *npc )
 	return count;
 }
 
+//does the lead's current role keep the lead? Pressing does. Under the saber rules so does a Force
+//move or kick, and guarding: the one in front taking your swings is still the one in front
+//(it used to hand the lead to whoever was circling, every exchange)
+static qboolean LeadKeepsLead( const gentity_t *l )
+{
+	const int role = l->NPC->duelRole;
+	return (qboolean)( role == JT_PRESS || ( WP_SaberRules() && ( role == JT_FORCE || role == JT_DEFEND ) ) );
+}
+
 static qboolean LeadIsFree( const gentity_t *npc )
 {
 	const int e = npc->enemy->s.number;
@@ -229,9 +244,8 @@ static qboolean LeadIsFree( const gentity_t *npc )
 		return qtrue;
 	}
 	const gentity_t *l = &g_entities[lead];
-	if ( !l->inuse || !l->NPC || l->health <= 0 || l->enemy != npc->enemy
-		|| ( l->NPC->duelRole != JT_PRESS && !( WP_SaberRules() && l->NPC->duelRole == JT_FORCE ) ) )
-	{//(saber rules: a Force move or kick by the lead doesn't give the lead away)
+	if ( !l->inuse || !l->NPC || l->health <= 0 || l->enemy != npc->enemy || !LeadKeepsLead( l ) )
+	{
 		return qtrue;
 	}
 	return qfalse;
@@ -276,7 +290,7 @@ gentity_t *AI_JediPressLead( const gentity_t *target )
 	}
 	gentity_t *l = &g_entities[lead];
 	if ( !l->inuse || !l->NPC || l->health <= 0 || l->enemy != target
-		|| ( l->NPC->duelRole != JT_PRESS && l->NPC->duelRole != JT_FORCE ) )
+		|| ( l->NPC->duelRole != JT_FORCE && !LeadKeepsLead( l ) ) )
 	{
 		return NULL;
 	}
@@ -374,6 +388,9 @@ int AI_JediPatienceMs( const gentity_t *npc )
 
 // how long the enemy has held their guard up (one entry per enemy; kept by AI_JediCounterForce,
 // which runs every think). Not saved: after a load it just starts again.
+enum { SIT_NONE, SIT_FAR, SIT_NEAR, SIT_MINE, SIT_THEIRS, SIT_SPENT };
+static int s_sit[MAX_GENTITIES];
+static int s_sitSince[MAX_GENTITIES];
 static int s_guardSince[MAX_GENTITIES];
 
 qboolean AI_JediBrainForce( const gentity_t *npc )
@@ -484,7 +501,7 @@ int AI_JediForcePick( gentity_t *npc, float enemyDist, const char **reason )
 		return JF_NONE;
 	}
 
-	if ( !TIMER_Done( npc, "jediForceBeat" ) || npc->client->ps.weaponTime > 0
+	if ( !TIMER_Done( npc, "jediForceBeat" ) || npc->client->ps.weaponTime > 0 || SelfDown( npc )
 		|| (npc->client->ps.forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN))) )
 	{
 		return JF_NONE;
@@ -576,10 +593,11 @@ int AI_JediForcePick( gentity_t *npc, float enemyDist, const char **reason )
 			return JF_PUSH_TURTLE;
 		}
 		// PULL at the edge of reach: yank them off-line, into a swing
-		if ( skill >= 4 && enemyDist > -10 && enemyDist < 60 && LeadIsFree( npc ) && TIMER_Done( npc, "jediPullOffline" )
+		//(only into a guard held a while: it opened nearly every duel straight after spawn)
+		if ( skill >= 4 && longGuard && enemyDist > 8 && enemyDist < 60 && LeadIsFree( npc ) && TIMER_Done( npc, "jediPullOffline" )
 			&& CanUse( npc, FP_PULL ) )
 		{
-			*reason = "enemy guarding at the edge of reach";
+			*reason = "enemy turtling at the edge of reach";
 			return JF_PULL_OFFLINE;
 		}
 		// LIGHTNING into the guard: blocked, but every tick spends their Force
@@ -614,9 +632,11 @@ int AI_JediForcePick( gentity_t *npc, float enemyDist, const char **reason )
 			*reason = "enemy backing off to recover";
 			return JF_PULL;
 		}
-		if ( LeadIsFree( npc ) && ForceFrac( npc ) > 0.6f )
+		//(only once they've kept out of reach a while: it was the opener of nearly every duel)
+		if ( LeadIsFree( npc ) && ForceFrac( npc ) > 0.6f
+			&& s_sit[npc->s.number] == SIT_FAR && level.time - s_sitSince[npc->s.number] > 3000 )
 		{
-			*reason = "out of reach, pressing";
+			*reason = "kept out of reach, pressing";
 			return JF_PULL;
 		}
 	}
@@ -813,10 +833,7 @@ d_aiLog prints every change with its reason.
 The result is stored as a JT_* role, so everything that reads duelRole works as before.
 -------------------------
 */
-enum { SIT_NONE, SIT_FAR, SIT_NEAR, SIT_MINE, SIT_THEIRS, SIT_SPENT };
 static const char *sitNames[] = { "-", "NEUTRAL (out of reach)", "NEUTRAL (in reach)", "MINE", "THEIRS", "SPENT" };
-static int s_sit[MAX_GENTITIES];
-static int s_sitSince[MAX_GENTITIES];
 static int s_lastMine[MAX_GENTITIES];		//last time this NPC had the attack
 static int s_recoverStart[MAX_GENTITIES];
 static int s_secondUntil[MAX_GENTITIES];	//cutting in as the second blade until then
@@ -847,8 +864,8 @@ int AI_JediTactic( gentity_t *npc, float enemyDist )
 	const int	n = npc->s.number;
 	const int	cur = ni->duelRole;
 	gentity_t	*enemy = npc->enemy;
-	if ( cur == JT_PRESS && LeadIsFree( npc ) )
-	{//keep the lead fresh while pressing (not as the second blade)
+	if ( ( cur == JT_PRESS && LeadIsFree( npc ) ) || ( s_pressLead[enemy->s.number] == n && LeadKeepsLead( npc ) ) )
+	{//keep the lead fresh while pressing (not as the second blade), or while the lead guards
 		s_pressLead[enemy->s.number] = n;
 		s_pressLeadTime[enemy->s.number] = level.time;
 	}
@@ -1208,32 +1225,29 @@ void AI_JediCounterForce( gentity_t *npc, float enemyDist )
 
 	const int skill = AI_JediBlockSkill( npc );
 	const int delay = 600 - ( skill - 1 ) * 112;
+	if ( s_counterKind[n] != CK_NONE && s_counterAt[n] - level.time > 1000 )
+	{//a pending answer far in the future is left over from before a load (or from whoever had this slot)
+		s_counterKind[n] = CK_NONE;
+	}
 	if ( started && s_counterKind[n] == CK_NONE && TIMER_Done( npc, "jediCounter" ) )
 	{
 		const int kind = ( started&(1<<CK_REPULSE) ) ? CK_REPULSE : ( ( started&(1<<CK_CHANNEL) ) ? CK_CHANNEL
 			: ( ( started&(1<<CK_HEAL) ) ? CK_HEAL : CK_THROWN ) );
-		float chance = skill / 5.0f;
-		if ( (npc->NPC->aiFlags&NPCAI_BOSS_CHARACTER) )
-		{
-			chance += 0.2f;
-		}
-		if ( G_IsJediMaster() )
-		{
-			chance += 0.1f;
-		}
-		if ( Q_flrand( 0.0f, 1.0f ) < chance )
+		//no roll: skill 2 and up answer, the better the sooner (the delay above); skill 1 is too green
+		//to read it (bosses always answer)
+		if ( skill >= 2 || (npc->NPC->aiFlags&NPCAI_BOSS_CHARACTER) )
 		{
 			s_counterKind[n] = kind;
 			s_counterAt[n] = level.time + delay;
 		}
 		else
 		{
-			TIMER_Set( npc, "jediCounter", 1500 );//(the next roll, if it's still going)
-			AI_JediForceLog( npc, "no counter to your %s (skill %d)", counterNames[kind], skill );
+			TIMER_Set( npc, "jediCounter", 1500 );//(looked at again if it's still going)
+			AI_JediForceLog( npc, "no counter to your %s: skill %d is too green to read it", counterNames[kind], skill );
 		}
 	}
-	if ( s_counterKind[n] == CK_NONE || level.time < s_counterAt[n] )
-	{
+	if ( s_counterKind[n] == CK_NONE || level.time < s_counterAt[n] || SelfDown( npc ) )
+	{//(down or Open: the answer waits until they're up)
 		return;
 	}
 	const int kind = s_counterKind[n];
