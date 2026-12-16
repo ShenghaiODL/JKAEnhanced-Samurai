@@ -33,7 +33,7 @@ Live docs are in `G:\My Drive\Sheng's JK Enhanced\Plans and Handoff\`: `HANDOFF.
 
 ## Git and two-machine sync
 
-The desktop (`a:\JKEnhanced\OpenJK`) and the laptop (`C:\Users\toitl\OneDrive\Documents\GitHub\OpenJK`) share work through the `Test` remote (github.com/ShenghaiODL/OpenJK). The working branch is `rend2-catchup`.
+The desktop (`a:\JKEnhanced\OpenJK`) and the laptop (`C:\Users\toitl\OneDrive\Documents\GitHub\OpenJK`) share work through the `Test` remote (github.com/ShenghaiODL/JKAEnhanced-Samurai, renamed from OpenJK on 2026-12-16). The working branch is `rend2-catchup`.
 
 - **Session start:** `git fetch Test`, compare `rend2-catchup` with `Test/rend2-catchup`, and check the Drive `Plans and Handoff` folder for files newer than the last session.
 - **Session end (or after a batch of work):** commit, `git push Test rend2-catchup`, and make sure the Drive `HANDOFF.md` is current (copy the repo-root one back if it was edited there).
