@@ -6300,7 +6300,7 @@ void G_BossBarNoteHit( const gentity_t *targ, const gentity_t *attacker )
 /*
 G_BossStageSize (JKEnhanced saber rules)
 
-Health in one stage of a staged boss, 0 for anyone without stages. A saber wound takes a third of
+Health in one stage of a staged boss, 0 for anyone without stages. A saber wound takes the attacker's style wound share (0.35 by default) of
 it; a kill-grade cut takes what is left of the stage (G_BossStageClamp holds them at the floor).
 */
 int G_BossStageSize( const gentity_t *ent )

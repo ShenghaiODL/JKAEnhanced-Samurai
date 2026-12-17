@@ -2848,8 +2848,9 @@ static qboolean WP_SaberStillChopping( gentity_t *ent, gentity_t *victim )
 #define SABER_TOUCH_DEPTH 2.5f	//a graze shallower than this is only a touch
 
 //the health this cut is worth, before what this swing already took (dealt) comes off
-static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t cut, qboolean limb, float total, qboolean earned, const char *earnedWhy, int dealt, qboolean *killed )
+static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t cut, qboolean limb, float total, qboolean earned, const char *earnedWhy, int dealt, qboolean *killed, char *logLine, int logSize )
 {
+	logLine[0] = 0;
 	const qboolean isPlayer = (qboolean)( victim->s.number < MAX_CLIENTS );
 	if ( !isPlayer && victim->s.weapon != WP_SABER )
 	{//wampas, bosses without a saber: the old numbers
@@ -2863,19 +2864,13 @@ static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t c
 	}
 	if ( earned && !limb && total >= SABER_TOUCH_DEPTH )
 	{
-		if ( g_debugDamage->integer )
-		{
-			gi.Printf( "cut: EARNED KILL (%s)\n", earnedWhy );
-		}
+		Com_sprintf( logLine, logSize, "cut: EARNED KILL (%s)\n", earnedWhy );
 		*killed = qtrue;
 		return victim->health + dealt;//(dealt comes off again by the caller)
 	}
 	if ( isPlayer && G_IsJediMaster() && cut == CUT_KILL )
 	{
-		if ( g_debugDamage->integer )
-		{
-			gi.Printf( "cut: KILL (Jedi Master)\n" );
-		}
+		Com_sprintf( logLine, logSize, "cut: KILL (Jedi Master)\n" );
 		*killed = qtrue;
 		return victim->health + dealt;
 	}
@@ -2915,11 +2910,9 @@ static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t c
 		const int stage = G_BossStageSize( victim );
 		base = (float)( stage ? stage : victim->max_health );
 	}
-	const int take = (int)ceil( base * wound * share );
-	if ( g_debugDamage->integer )
-	{
-		gi.Printf( "cut: WOUND %d%% of %d (style %d, %s) -> %d\n", (int)( wound * share * 100.0f + 0.5f ), (int)base, style, kind, take );
-	}
+	//(the small subtraction keeps float noise from adding a point: 100 x 1.2 x 0.35 is 42, not 43)
+	const int take = Q_max( 1, (int)ceil( base * wound * share - 0.01f ) );
+	Com_sprintf( logLine, logSize, "cut: WOUND %d%% of %d (style %d, %s) -> %d\n", (int)( wound * share * 100.0f + 0.5f ), (int)base, style, kind, take );
 	return take;
 }
 
@@ -3046,8 +3039,8 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 		return CUT_NONE;
 	}
 	qboolean killed = qfalse;
-	const int take0 = WP_SaberCutTake( attacker, victim, cut, (qboolean)limb, total, s_earned[v], s_earnedWhy[v], s_dealt[v], &killed );
-	s_killed[v] = killed;
+	char takeLog[128];
+	const int take0 = WP_SaberCutTake( attacker, victim, cut, (qboolean)limb, total, s_earned[v], s_earnedWhy[v], s_dealt[v], &killed, takeLog, sizeof( takeLog ) );
 	int take = take0 - s_dealt[v];
 	if ( cut == s_level[v] )
 	{
@@ -3064,7 +3057,16 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 			gi.Printf( "cut: went deeper, %d more\n", take );
 		}
 	}
+	else if ( g_debugDamage->integer && takeLog[0] )
+	{//(only a frame that lands says what it took)
+		gi.Printf( "%s", takeLog );
+	}
 	take = Q_max( 1, take );
+	if ( killed )
+	{//an earned or Jedi Master kill is a kill: the caller treats it as one (dismember, the kill hit)
+		cut = CUT_KILL;
+		s_killed[v] = qtrue;
+	}
 	s_level[v] = cut;
 	s_dealt[v] += take;
 	*damage = take;
@@ -4173,7 +4175,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float bladeDamage, int baseDFlags,
 								dFlags &= ~DAMAGE_DISMEMBER;
 							}
 							if ( victim->NPC && ent->s.number == 0 )
-							{//g_debugBlock: every cut the player lands says why the guard wasn't there (before the flinch changes it)
+							{//g_debugBlock: every cut the player lands says why the guard wasn't there (the cut may end their opening)
 								WP_NoteGuardFail( victim, ent, WP_GuardState( victim, ent ) );
 							}
 						}
@@ -4242,7 +4244,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float bladeDamage, int baseDFlags,
 							}
 						}
 						if ( cut != CUT_NONE && victim->health > 0 && victim->client )
-						{//JKEnhanced saber rules: the flinch (or the end of their opening), and what a hurt limb costs
+						{//JKEnhanced saber rules: the end of their opening, and what a hurt limb costs
 							WP_SaberCutEffects( ent, victim, cut, hitLoc[i], cutWasOpen );
 						}
 						if ( cut != CUT_NONE )
