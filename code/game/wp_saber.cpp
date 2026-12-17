@@ -2617,6 +2617,7 @@ static struct
 	qboolean	heavy;
 	int			cost;		//Force the stop took
 	qboolean	upgraded;
+	qboolean	collapsed;	//the stop emptied the guard: too late to upgrade
 	vec3_t		point, normal;
 } s_lateStop;
 
@@ -2683,6 +2684,7 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 		s_lateStop.heavy = heavy;
 		s_lateStop.cost = Q_max( 0, forceBefore - dps->forcePower );
 		s_lateStop.upgraded = qfalse;
+		s_lateStop.collapsed = (qboolean)( dps->forcePower <= 0 );
 		VectorCopy( saberHitLocation, s_lateStop.point );
 		VectorCopy( saberHitNormal, s_lateStop.normal );
 	}
@@ -7271,7 +7273,7 @@ void WP_PerfectParryThink( gentity_t *player )
 		s_seenBolt = (qboolean)( level.time - ps->lastNearbyMissileTime < 300 );
 		gentity_t *by = ( s_lateStop.attacker > 0 ) ? &g_entities[s_lateStop.attacker - 1] : NULL;
 		const int late = level.time - s_lateStop.time;
-		if ( by && by->client && by->health > 0 && !s_lateStop.upgraded && late >= 0 && late <= g_perfectParryLate->integer )
+		if ( by && by->client && by->health > 0 && !s_lateStop.upgraded && !s_lateStop.collapsed && late >= 0 && late <= g_perfectParryLate->integer )
 		{//he was stopped a moment ago and you tapped just after: perfect after all
 			s_lateStop.upgraded = qtrue;
 			if ( say )
