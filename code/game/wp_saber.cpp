@@ -2912,7 +2912,15 @@ static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t c
 	}
 	//(the small subtraction keeps float noise from adding a point: 100 x 1.2 x 0.35 is 42, not 43)
 	const int take = Q_max( 1, (int)ceil( base * wound * share - 0.01f ) );
-	Com_sprintf( logLine, logSize, "cut: WOUND %d%% of %d (style %d, %s) -> %d\n", (int)( wound * share * 100.0f + 0.5f ), (int)base, style, kind, take );
+	const int pct = (int)( wound * share * 100.0f + 0.5f );
+	if ( dealt > 0 )
+	{//a graded-up frame takes only the difference
+		Com_sprintf( logLine, logSize, "cut: WOUND %d%% of %d (style %d, %s) -> %d (%d%% total %d)\n", pct, (int)base, style, kind, Q_max( 1, take - dealt ), pct, take );
+	}
+	else
+	{
+		Com_sprintf( logLine, logSize, "cut: WOUND %d%% of %d (style %d, %s) -> %d\n", pct, (int)base, style, kind, take );
+	}
 	return take;
 }
 
@@ -3055,6 +3063,10 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 		if ( g_debugDamage->integer )
 		{
 			gi.Printf( "cut: went deeper, %d more\n", take );
+			if ( killed && takeLog[0] )
+			{
+				gi.Printf( "%s", takeLog );
+			}
 		}
 	}
 	else if ( g_debugDamage->integer && takeLog[0] )
@@ -4223,6 +4235,10 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float bladeDamage, int baseDFlags,
 							gi.Printf( "saber: victim %d hitloc %d (x%.2f) contact %.1f -> %d dmg%s, dismemberLoc %d\n",
 								victim->s.number, hitLoc[i], g_saberRealisticCombat->integer ? 1.0f : saberLocationMod[hitLoc[i]],
 								rawContactDmg, damage, (dFlags&DAMAGE_NO_DAMAGE) ? " (no-damage brush: not in an attack)" : saberFighter ? "" : " (lethal-anywhere)", hitDismemberLoc[i] );
+						}
+						if ( WP_SaberRules() )
+						{//JKEnhanced: a saber cut goes through shields and armor
+							dFlags |= DAMAGE_NO_ARMOR;
 						}
 						saberDismemberLoc = hitLoc[i];
 						G_Damage( victim, inflictor, ent, dmgDir[i], dmgSpot[i], damage, dFlags, MOD_SABER, hitDismemberLoc[i] );

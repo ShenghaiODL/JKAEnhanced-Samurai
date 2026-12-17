@@ -6229,7 +6229,8 @@ static void Jedi_CheckEnemyMovement( float enemy_dist )
 
 	if ( !(NPCInfo->aiFlags&NPCAI_BOSS_CHARACTER) )
 	{
-		if ( PM_KickingAnim( NPC->enemy->client->ps.legsAnim )
+		if ( !WP_SaberRules()//(saber rules: they don't walk into a kick or hilt bash)
+			&& PM_KickingAnim( NPC->enemy->client->ps.legsAnim )
 			&& NPC->client->ps.groundEntityNum != ENTITYNUM_NONE
 			//FIXME: I'm relatively close to him
 			&& (NPC->enemy->client->ps.legsAnim == BOTH_A7_KICK_RL
@@ -6242,7 +6243,7 @@ static void Jedi_CheckEnemyMovement( float enemy_dist )
 			VectorClear( NPC->client->ps.moveDir );
 			Jedi_Advance();
 		}
-		else if ( NPC->enemy->client->ps.torsoAnim == BOTH_A7_HILT
+		else if ( !WP_SaberRules() && NPC->enemy->client->ps.torsoAnim == BOTH_A7_HILT
 				&& NPC->client->ps.groundEntityNum != ENTITYNUM_NONE )
 		{//run into the hilt bash
 			//FIXME : only if in front!

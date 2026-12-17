@@ -2078,6 +2078,12 @@ gentity_t *G_KickTrace( gentity_t *ent, vec3_t kickDir, float kickDist, vec3_t k
 						{
 							extern cvar_t *g_saberOpenMedium;
 							WP_SaberSetOpen( hitEnt, g_saberOpenMedium->integer );
+							//(SetOpen ends the swing and plays the stagger; he stays on his feet)
+							if ( d_saberCombat->integer )
+							{
+								gi.Printf( "KICK %s: caught mid-swing, Open (not down)\n", hitEnt->NPC_type ? hitEnt->NPC_type : "player" );
+							}
+							return hitEnt;
 						}
 					}
 					if ( hitEnt->NPC && hitEnt->health > 0 && hitEnt->client->ps.weapon == WP_SABER && hitEnt->client->ps.SaberActive()
