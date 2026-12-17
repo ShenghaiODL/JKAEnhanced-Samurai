@@ -2677,6 +2677,7 @@ qboolean G_CheckClampUcmd( gentity_t *ent, usercmd_t *ucmd )
 	{//JKEnhanced: an Open fighter is held in place (the camera still turns: angles are left alone)
 		ucmd->forwardmove = ucmd->rightmove = ucmd->upmove = 0;
 	}
+	WP_SaberFreeOpenerThink( ent );
 
 	if ( ent->s.number == 0 && (ucmd->buttons&BUTTON_ATTACK) && !TIMER_Done( ent, "riposteWindow" )
 		&& ent->client->ps.weapon == WP_SABER

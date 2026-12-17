@@ -2117,12 +2117,21 @@ extern qboolean PM_KickingAnim( int anim );
 extern cvar_t *g_saberRiposteWindow;
 extern cvar_t *g_saberRiposteSpeed;
 
+static void WP_SaberClearToReady( playerState_t *ps )
+{//(the same fields ClientThink_real's riposte block clears)
+	ps->weaponTime = 0;
+	ps->saberMove = ps->saberMoveNext = LS_READY;
+	ps->saberBlocked = BLOCKED_NONE;
+	ps->saberBounceMove = LS_NONE;
+	ps->torsoAnimTimer = 0;
+}
+
 /*
 WP_SaberFreeOpener
 
-The half of "X opened Y" that helps the opener: the swing they were in ends (a live strike is left
-alone) so they can answer at once, and their next swing is a quick riposte (see WP_SaberRiposteMark).
-A kick, a lock-win anim or a knockdown is not cut short.
+The half of "X opened Y" that helps the opener. From a plain move they are freed at once (a kick, a
+lock-win anim, a push gesture or a live strike is not cut); the riposte window then starts when they
+can act. A live strike is freed when it turns into a bounce (WP_SaberFreeOpenerThink).
 */
 void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause )
 {
@@ -2131,23 +2140,59 @@ void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause
 		return;
 	}
 	playerState_t *ps = &opener->client->ps;
-	if ( !PM_SaberInAttack( ps->saberMove ) && !PM_InKnockDown( ps ) && ps->saberLockTime <= level.time
-		&& !PM_KickingAnim( ps->legsAnim ) && !PM_KickingAnim( ps->torsoAnim ) )
-	{//(the same fields ClientThink_real's riposte block clears)
-		ps->weaponTime = 0;
-		ps->saberMove = ps->saberMoveNext = LS_READY;
-		ps->saberBlocked = BLOCKED_NONE;
-		ps->saberBounceMove = LS_NONE;
-		ps->torsoAnimTimer = 0;
-	}
+	const char *oName = opener->NPC_type ? opener->NPC_type : "player";
+	const char *vName = ( victim && victim->NPC_type ) ? victim->NPC_type : "player";
 	const int window = g_saberRiposteWindow ? g_saberRiposteWindow->integer : 500;
-	TIMER_Set( opener, "riposteFrom", window );
+	//free at once only from a plain move: not a live strike, and the torso is playing that move's own anim
+	//(a kick, a lock-win anim or a push gesture is not cut)
+	const qboolean live = PM_SaberInAttack( ps->saberMove );
+	const qboolean plain = (qboolean)( !live && !PM_InKnockDown( ps ) && ps->saberLockTime <= level.time
+		&& !PM_KickingAnim( ps->legsAnim ) && !PM_KickingAnim( ps->torsoAnim )
+		&& PM_InAnimForSaberMove( ps->torsoAnim, ps->saberMove ) );
+	if ( plain )
+	{
+		WP_SaberClearToReady( ps );
+		TIMER_Set( opener, "riposteFrom", window );
+		if ( d_saberCombat->integer )
+		{
+			gi.Printf( "[%d] OPENED %s by %s (%s): %s freed, riposte for %d ms\n", level.time, vName, oName, cause, oName, window );
+		}
+		return;
+	}
+	if ( live )
+	{//freed when this strike turns into a bounce, parry or return (WP_SaberFreeOpenerThink)
+		TIMER_Set( opener, "freeOpener", 400 );
+	}
+	//the riposte window starts when they can act
+	const int wait = Q_max( Q_max( ps->torsoAnimTimer, ps->weaponTime ), 0 );
+	TIMER_Set( opener, "riposteFrom", window + wait );
 	if ( d_saberCombat->integer )
 	{
-		gi.Printf( "[%d] OPENED %s by %s (%s): %s freed, riposte for %d ms\n", level.time,
-			( victim && victim->NPC_type ) ? victim->NPC_type : "player",
-			opener->NPC_type ? opener->NPC_type : "player", cause,
-			opener->NPC_type ? opener->NPC_type : "player", window );
+		gi.Printf( "[%d] OPENED %s by %s (%s): riposte after %s's anim\n", level.time, vName, oName, cause, oName );
+	}
+}
+
+//each frame: an opener caught in a live strike is freed once it turns into a bounce, knockaway, parry or return
+void WP_SaberFreeOpenerThink( gentity_t *ent )
+{
+	if ( !WP_SaberRules() || !ent || !ent->client || TIMER_Done( ent, "freeOpener" ) )
+	{
+		return;
+	}
+	playerState_t *ps = &ent->client->ps;
+	const int m = ps->saberMove;
+	if ( PM_SaberInBounce( m ) || PM_SaberInKnockaway( m ) || PM_SaberInParry( m ) || PM_SaberInReturn( m ) )
+	{
+		TIMER_Remove( ent, "freeOpener" );
+		if ( !PM_InKnockDown( ps ) && ps->saberLockTime <= level.time )
+		{
+			WP_SaberClearToReady( ps );
+			if ( d_saberCombat->integer )
+			{
+				const char *n = ent->NPC_type ? ent->NPC_type : "player";
+				gi.Printf( "[%d] %s freed out of the bounce\n", level.time, n );
+			}
+		}
 	}
 }
 
