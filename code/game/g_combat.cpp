@@ -90,6 +90,8 @@ extern qboolean PM_InSpecialJump( int anim );
 extern qboolean PM_RollingAnim( int anim );
 extern qboolean PM_InAnimForSaberMove( int anim, int saberMove );
 extern qboolean PM_SaberInStart( int move );
+extern qboolean PM_SaberInAttack( int move );
+extern qboolean PM_SaberInTransition( int move );
 extern qboolean PM_SaberInReturn( int move );
 extern int PM_AnimLength( int index, animNumber_t anim );
 extern qboolean PM_LockedAnim( int anim );
@@ -5155,8 +5157,12 @@ void PlayerPain( gentity_t *self, gentity_t *inflictor, gentity_t *other, const 
 			{//FIXME: only strong-level saber attacks should make me play pain anim?
 				if ( !G_CheckForStrongAttackMomentum( self ) && !PM_SpinningSaberAnim( self->client->ps.legsAnim )
 					&& !PM_SaberInSpecialAttack( self->client->ps.torsoAnim )
-					&& !PM_InKnockDown( &self->client->ps ) )
+					&& !PM_InKnockDown( &self->client->ps )
+					&& !( WP_SaberRules() && self->s.number == 0 && self->s.weapon == WP_SABER
+						&& ( PM_SaberInStart( self->client->ps.saberMove ) || PM_SaberInAttack( self->client->ps.saberMove )
+							|| PM_SaberInTransition( self->client->ps.saberMove ) ) ) )
 				{//strong attacks and spins cannot be interrupted by pain, no pain when in knockdown
+				 //(saber rules: nor your own swing - the hit still lands, but it doesn't cancel the swing)
 					int	parts = SETANIM_BOTH;
 					if ( self->client->ps.groundEntityNum != ENTITYNUM_NONE &&
 						!PM_SpinningSaberAnim( self->client->ps.legsAnim ) &&

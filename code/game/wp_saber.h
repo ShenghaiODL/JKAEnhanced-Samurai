@@ -244,7 +244,8 @@ extern qboolean WP_SaberGuardUp( gentity_t *ent );				// Guard raised and able t
 extern int WP_SaberOpenTime( gentity_t *ent );					// ms of Open (off balance) left, 0 = not Open
 extern void WP_SaberSetOpen( gentity_t *ent, int ms );
 extern void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen + the opener is freed with a riposte
-extern int WP_SaberSwingSide( int saberMove );	// 1 right, -1 left, 0 centre, from the defender's view
+extern int WP_SaberSwingSide( int saberMove );	// start quadrant + 1, 0 if not a directional swing
+extern const char *WP_SaberSwingSideName( int side );	// "upper left" etc., attacker's view
 extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );	// a repeat of the last swing's side, within g_saberReadMemory
 extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause, qboolean noCut = qfalse );	// the opener half of OpenBy
 extern void WP_SaberFreeOpenerThink( gentity_t *ent );	// frees an opener out of its bounce

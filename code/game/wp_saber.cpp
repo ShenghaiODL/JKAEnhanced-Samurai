@@ -2644,34 +2644,40 @@ extern cvar_t	*g_saberBlockedCost;
 /*
 WP_SaberSwingSide
 
-Which side a swing comes from, as the defender sees it: 1 right, -1 left, 0 centre or unknown.
-(The attacker's left is the defender's right.)
+Where a swing starts: its start quadrant + 1 (upper left, left, top...), 0 for anything else.
+Reads compare this, so only the same start position counts as a repeat.
 */
 int WP_SaberSwingSide( int saberMove )
 {
 	if ( saberMove < LS_A_TL2BR || saberMove > LS_A_T2B )
-	{//only the ordinary directional swings have a side; stabs, lunge, jumps, spins, kicks are centre
+	{//only the ordinary directional swings count; stabs, lunge, jumps, spins, kicks don't
 		return 0;
 	}
-	switch ( saberMoveData[saberMove].startQuad )
+	const int quad = saberMoveData[saberMove].startQuad;
+	return ( quad >= Q_BR && quad <= Q_B ) ? quad + 1 : 0;
+}
+
+//the start position by name, from the attacker's view (what the player sees on their own swing)
+const char *WP_SaberSwingSideName( int side )
+{
+	switch ( side - 1 )
 	{
-	case Q_TL:
-	case Q_L:
-	case Q_BL:
-		return 1;
-	case Q_TR:
-	case Q_R:
-	case Q_BR:
-		return -1;
-	default:
-		return 0;
+	case Q_BR:	return "lower right";
+	case Q_R:	return "right";
+	case Q_TR:	return "upper right";
+	case Q_T:	return "top";
+	case Q_TL:	return "upper left";
+	case Q_L:	return "left";
+	case Q_BL:	return "lower left";
+	case Q_B:	return "bottom";
+	default:	return "?";
 	}
 }
 
 /*
 WP_SaberRepeatedSide
 
-True if this attacker's swing comes from the same side as the last swing this defender took from
+True if this attacker's swing starts from the same position (quadrant) as the last swing this defender took from
 them, within g_saberReadMemory ms. A different attacker in between breaks it. Only an earlier
 swing counts: later frames of the same swing never do.
 */
@@ -2731,9 +2737,9 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 			const char *readMove = NULL;
 			if ( WP_SaberRepeatedSide( defender, attacker, &readMove ) )
 			{
-				gi.Printf( "[%d] perfect parry: %s READ you: you repeated %s (%s side)\n", level.time,
+				gi.Printf( "[%d] perfect parry: %s READ you: you repeated %s (from your %s)\n", level.time,
 					defender->NPC_type ? defender->NPC_type : "?", readMove,
-					WP_SaberSwingSide( aps->saberMove ) > 0 ? "right" : "left" );
+					WP_SaberSwingSideName( WP_SaberSwingSide( aps->saberMove ) ) );
 			}
 			else
 			{

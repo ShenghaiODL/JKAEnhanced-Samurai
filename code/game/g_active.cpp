@@ -77,6 +77,8 @@ extern qboolean PM_HasAnimation( gentity_t *ent, int animation );
 extern qboolean PM_LeapingSaberAnim( int anim );
 extern qboolean PM_SpinningSaberAnim( int anim );
 extern qboolean PM_SaberInAttack( int move );
+extern qboolean PM_SaberInStart( int move );
+extern qboolean PM_SaberInTransition( int move );
 extern qboolean PM_SaberInParry( int move );
 extern qboolean PM_SaberInKnockaway( int move );
 extern void WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlock );
@@ -5850,6 +5852,55 @@ A new command has arrived from the client
 extern void PM_CheckForceUseButton( gentity_t *ent, usercmd_t *ucmd  );
 extern qboolean PM_GentCantJump( gentity_t *gent );
 extern qboolean PM_WeaponOkOnVehicle( int weapon );
+/*
+G_RiposteOutOfBlock
+
+Saber rules: you just opened someone (their "riposteFrom" runs) and click attack with block still held.
+That drops your guard for the riposte swing instead of being a parry tap, so you needn't let go of
+block first. Once that swing ends, the held block answers again.
+*/
+static void G_RiposteOutOfBlock( gentity_t *ent, usercmd_t *ucmd )
+{
+	static qboolean	s_drop = qfalse;
+	static qboolean	s_swung = qfalse;
+	static int		s_dropTime = 0;
+	playerState_t	*ps = &ent->client->ps;
+	if ( !WP_SaberRules() || ps->weapon != WP_SABER || ps->saberInFlight || !(ucmd->buttons&BUTTON_SABERBLOCK) )
+	{
+		s_drop = qfalse;
+		return;
+	}
+	if ( !s_drop )
+	{
+		if ( !(ucmd->buttons&BUTTON_ATTACK) || (ent->client->buttons&BUTTON_ATTACK) || TIMER_Done( ent, "riposteFrom" ) )
+		{
+			return;
+		}
+		s_drop = qtrue;
+		s_swung = qfalse;
+		s_dropTime = level.time;
+		ps->saberBlockingTime = 0;//(no release grace either)
+		extern cvar_t *g_debugBlock;
+		if ( ( g_debugBlock && g_debugBlock->integer ) || d_saberCombat->integer )
+		{
+			gi.Printf( "[%d] riposte: attack out of a held block\n", level.time );
+		}
+	}
+	else
+	{//the drop lasts for the riposte swing (or 500 ms if it never starts)
+		if ( PM_SaberInStart( ps->saberMove ) || PM_SaberInAttack( ps->saberMove ) || PM_SaberInTransition( ps->saberMove ) )
+		{
+			s_swung = qtrue;
+		}
+		else if ( s_swung || level.time < s_dropTime || level.time - s_dropTime > 500 )
+		{
+			s_drop = qfalse;
+			return;
+		}
+	}
+	ucmd->buttons &= ~BUTTON_SABERBLOCK;
+}
+
 void ClientThink( int clientNum, usercmd_t *ucmd ) {
 	gentity_t *ent;
 	qboolean restore_ucmd = qfalse;
@@ -5870,6 +5921,10 @@ void ClientThink( int clientNum, usercmd_t *ucmd ) {
 			{
 				ucmd->buttons = ( ucmd->buttons & ~BUTTON_SABERBLOCK ) | BUTTON_ALT_ATTACK;
 			}
+		}
+		if ( clientNum == 0 && ent->client )
+		{
+			G_RiposteOutOfBlock( ent, ucmd );
 		}
 		if ( ent->client->ps.viewEntity > 0 && ent->client->ps.viewEntity < ENTITYNUM_WORLD )
 		{//you're controlling another NPC
