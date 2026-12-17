@@ -1873,23 +1873,33 @@ qboolean WP_SaberRules( void )
 static const saberStyleSheet_t s_defaultStyleSheet[SS_NUM_SABER_STYLES] =
 {
 	//	stop	arc		guard	Open pose		Neutral			windup	recover	weight	phrases
-	{	20,		200,	-1,		-1,				BOTH_STAND1,	300,	500,	2,		0 },	// SS_NONE
-	{	12,		200,	-1,		BOTH_H1_S1_TR,	BOTH_STAND1,	200,	350,	1,		4, { 4, 3, 4, 3 },	// SS_FAST: long, light strings
-		{ PH( L2R, R2L, L2R, T2B ), PH( TR2BL, BL2TR, R2L, T2B ), PH( BR2TL, TL2BR, R2L, L2R ), PH( T2B, R2L, L2R, T2B ) } },
+	//	then: wound, windupMax, strikeSpeed, ownStopMult, openMult, riposteWindow (Part 3 style table)
+	{	20,		200,	-1,		-1,				BOTH_STAND1,	300,	500,	2,		0, { 0 }, { { 0 } },	// SS_NONE
+		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
+	{	12,		220,	-1,		BOTH_H1_S1_TR,	BOTH_STAND1,	200,	350,	1,		4, { 4, 3, 4, 3 },	// SS_FAST: long, light strings
+		{ PH( L2R, R2L, L2R, T2B ), PH( TR2BL, BL2TR, R2L, T2B ), PH( BR2TL, TL2BR, R2L, L2R ), PH( T2B, R2L, L2R, T2B ) },
+		0.20f,	300,	1.0f,	1.2f,	0.75f,	0 },
 	{	20,		200,	-1,		BOTH_H1_S1_T_,	BOTH_STAND1,	300,	500,	2,		4, { 3, 2, 3, 2 },	// SS_MEDIUM
-		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ), PH( TR2BL, BL2TR, T2B, T2B ), PH( BR2TL, TL2BR, T2B, T2B ) } },
-	{	32,		200,	-1,		BOTH_H1_S1_BL,	BOTH_STAND1,	450,	750,	3,		4, { 1, 2, 1, 2 },	// SS_STRONG: one or two big swings
-		{ PH( T2B, T2B, T2B, T2B ), PH( TL2BR, TR2BL, T2B, T2B ), PH( R2L, T2B, T2B, T2B ), PH( BL2TR, T2B, T2B, T2B ) } },
-	{	40,		200,	-1,		BOTH_H1_S1_BR,	BOTH_STAND1,	450,	800,	3,		3, { 2, 1, 2 },		// SS_DESANN
-		{ PH( T2B, R2L, T2B, T2B ), PH( TR2BL, T2B, T2B, T2B ), PH( L2R, T2B, T2B, T2B ) } },
-	{	24,		200,	-1,		BOTH_H1_S1_TL,	BOTH_STAND1,	200,	450,	2,		3, { 3, 2, 4 },		// SS_TAVION
-		{ PH( TL2BR, R2L, TL2BR, T2B ), PH( R2L, T2B, T2B, T2B ), PH( TR2BL, BL2TR, R2L, T2B ) } },
-	{	20,		200,	-1,		BOTH_H1_S1_T_,	BOTH_STAND1,	300,	500,	2,		2, { 3, 2 },		// SS_KATARN
-		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ) } },
-	{	16,		260,	-1,		BOTH_H6_S6_T_,	BOTH_STAND1,	250,	450,	2,		3, { 4, 3, 3 },		// SS_DUAL: many light hits
-		{ PH( L2R, R2L, L2R, R2L ), PH( TL2BR, TR2BL, T2B, T2B ), PH( BR2TL, BL2TR, R2L, T2B ) } },
+		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ), PH( TR2BL, BL2TR, T2B, T2B ), PH( BR2TL, TL2BR, T2B, T2B ) },
+		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
+	{	32,		180,	-1,		BOTH_H1_S1_BL,	BOTH_STAND1,	450,	750,	3,		4, { 1, 2, 1, 2 },	// SS_STRONG: one or two big swings
+		{ PH( T2B, T2B, T2B, T2B ), PH( TL2BR, TR2BL, T2B, T2B ), PH( R2L, T2B, T2B, T2B ), PH( BL2TR, T2B, T2B, T2B ) },
+		0.50f,	550,	1.0f,	0.8f,	1.3f,	0 },
+	{	40,		180,	-1,		BOTH_H1_S1_BR,	BOTH_STAND1,	500,	800,	3,		3, { 2, 1, 2 },		// SS_DESANN
+		{ PH( T2B, R2L, T2B, T2B ), PH( TR2BL, T2B, T2B, T2B ), PH( L2R, T2B, T2B, T2B ) },
+		0.55f,	600,	1.0f,	0.7f,	1.5f,	0 },
+	{	24,		180,	-1,		BOTH_H1_S1_TL,	BOTH_STAND1,	200,	450,	2,		3, { 3, 2, 4 },		// SS_TAVION
+		{ PH( TL2BR, R2L, TL2BR, T2B ), PH( R2L, T2B, T2B, T2B ), PH( TR2BL, BL2TR, R2L, T2B ) },
+		0.40f,	300,	1.0f,	1.1f,	1.0f,	0 },
+	{	20,		200,	-1,		BOTH_H1_S1_T_,	BOTH_STAND1,	300,	500,	2,		2, { 3, 2 },		// SS_KATARN: Medium's numbers
+		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ) },
+		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
+	{	16,		260,	-1,		BOTH_H6_S6_T_,	BOTH_STAND1,	200,	450,	2,		3, { 4, 3, 3 },		// SS_DUAL: many light hits, follows a riposte up best
+		{ PH( L2R, R2L, L2R, R2L ), PH( TL2BR, TR2BL, T2B, T2B ), PH( BR2TL, BL2TR, R2L, T2B ) },
+		0.25f,	300,	1.0f,	1.2f,	0.9f,	150 },
 	{	18,		280,	-1,		BOTH_H7_S7_T_,	BOTH_STAND1,	300,	500,	2,		3, { 3, 4, 2 },		// SS_STAFF
-		{ PH( R2L, L2R, T2B, T2B ), PH( TL2BR, BR2TL, TR2BL, BL2TR ), PH( T2B, R2L, T2B, T2B ) } },
+		{ PH( R2L, L2R, T2B, T2B ), PH( TL2BR, BR2TL, TR2BL, BL2TR ), PH( T2B, R2L, T2B, T2B ) },
+		0.35f,	400,	1.0f,	1.0f,	1.3f,	0 },
 };
 #undef PH
 static saberStyleSheet_t	s_styleSheet[SS_NUM_SABER_STYLES];
@@ -1911,18 +1921,34 @@ static float WP_SaberStyleWound( int saberAnimLevel )
 	return w > 0.0f ? w : 0.35f;
 }
 
-//ms an ordinary wind-up lasts at least in this style: its sheet's "windup", kept between
-//g_saberWindupMin and g_saberWindupCap so no style opens much faster than the rest
+//ms an ordinary wind-up lasts at least in this style (its sheet's windupMin)
 int WP_SaberWindup( int saberAnimLevel )
 {
-	extern cvar_t *g_saberWindupMin;
-	extern cvar_t *g_saberWindupCap;
-	int ms = WP_SaberStyleSheet( saberAnimLevel )->windup;
-	if ( g_saberWindupCap->integer > 0 )
-	{
-		ms = Q_min( ms, g_saberWindupCap->integer );
-	}
-	return Q_max( ms, g_saberWindupMin->integer );
+	return Q_max( 0, WP_SaberStyleSheet( saberAnimLevel )->windupMin );
+}
+
+//ms an ordinary wind-up may last in this style; a longer one plays faster to fit (0 = no cap)
+int WP_SaberWindupMax( int saberAnimLevel )
+{
+	const saberStyleSheet_t *sheet = WP_SaberStyleSheet( saberAnimLevel );
+	return sheet->windupMax > 0 ? Q_max( sheet->windupMax, sheet->windupMin ) : 0;
+}
+
+//per-style multipliers: the sheet's 0 means "not set" (1)
+static float WP_SaberStyleMult( float f )
+{
+	return f > 0.0f ? f : 1.0f;
+}
+float WP_SaberStyleStrikeSpeed( int saberAnimLevel )	{ return WP_SaberStyleMult( WP_SaberStyleSheet( saberAnimLevel )->strikeSpeed ); }
+float WP_SaberStyleOwnStopMult( int saberAnimLevel )	{ return WP_SaberStyleMult( WP_SaberStyleSheet( saberAnimLevel )->ownStopMult ); }
+float WP_SaberStyleOpenMult( int saberAnimLevel )		{ return WP_SaberStyleMult( WP_SaberStyleSheet( saberAnimLevel )->openMult ); }
+
+//ms after the opener can act that their riposte still counts as in time
+int WP_SaberStyleRiposteWindow( int saberAnimLevel )
+{
+	extern cvar_t *g_saberRiposteKillWindow;
+	const int w = WP_SaberStyleSheet( saberAnimLevel )->riposteWindow;
+	return w > 0 ? w : ( g_saberRiposteKillWindow ? g_saberRiposteKillWindow->integer : 100 );
 }
 
 static void WP_ParseSaberStyleBlock( const char **p, saberStyleSheet_t *sheet )
@@ -1944,7 +1970,12 @@ static void WP_ParseSaberStyleBlock( const char **p, saberStyleSheet_t *sheet )
 		int n = 0;
 		if ( !Q_stricmp( token, "stopCost" ) )		{ if ( !COM_ParseInt( p, &n ) ) sheet->stopCost = n; }
 		else if ( !Q_stricmp( token, "guardArc" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->guardArc = n; }
-		else if ( !Q_stricmp( token, "windup" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windup = n; }
+		else if ( !Q_stricmp( token, "windupMin" ) || !Q_stricmp( token, "windup" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windupMin = n; }//("windup" = the old name)
+		else if ( !Q_stricmp( token, "windupMax" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windupMax = n; }
+		else if ( !Q_stricmp( token, "riposteWindow" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->riposteWindow = n; }
+		else if ( !Q_stricmp( token, "strikeSpeed" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->strikeSpeed = f; }
+		else if ( !Q_stricmp( token, "ownStopMult" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->ownStopMult = f; }
+		else if ( !Q_stricmp( token, "openMult" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->openMult = f; }
 		else if ( !Q_stricmp( token, "recover" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->recover = n; }
 		else if ( !Q_stricmp( token, "weight" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->weight = n; }
 		else if ( !Q_stricmp( token, "wound" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->wound = f; }
@@ -2119,7 +2150,7 @@ extern cvar_t *g_saberRiposteSpeed;
 extern cvar_t *g_saberRiposteKillWindow;
 
 //who each opener last opened, and when they could act again. A riposte that starts within
-//g_saberRiposteKillWindow of that keeps the fighter Open until the swing is done. Statics: no save change.
+//the opener style's riposteWindow (WP_SaberStyleRiposteWindow) of that keeps the fighter Open until the swing is done. Statics: no save change.
 static int s_ripVictim[MAX_GENTITIES];	//victim's number + 1 (0 = none)
 static int s_ripFreeAt[MAX_GENTITIES];	//when the opener could act again
 static int s_ripHeldTo[MAX_GENTITIES];	//when the Open the riposte holds ends (0 = not holding)
@@ -2158,7 +2189,7 @@ static void WP_SaberRiposteHold( gentity_t *opener )
 	const char *oName = opener->NPC_type ? opener->NPC_type : "player";
 	const char *vName = victim->NPC_type ? victim->NPC_type : "player";
 	const int late = Q_max( 0, level.time - s_ripFreeAt[n] );
-	const int window = g_saberRiposteKillWindow ? g_saberRiposteKillWindow->integer : 100;
+	const int window = WP_SaberStyleRiposteWindow( opener->client->ps.saberAnimLevel );	//(Dual: wider)
 	if ( late > window )
 	{//too slow: they get only the Open they already had
 		if ( d_saberCombat->integer )
@@ -2328,13 +2359,25 @@ WP_SaberOpenBy
 One entry point for "opener knocked victim Open": the Open, plus the opener is freed with a riposte.
 opener may be NULL (a plain Open).
 */
-void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause )
+int WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause )
 {
+	if ( victim && victim->client && ms > 0 )
+	{//how long a style stays Open (saberanims.cfg openMult); not in SetOpen, so a riposte's hold isn't cut short
+		const int base = ms;
+		ms = (int)( ms * WP_SaberStyleOpenMult( victim->client->ps.saberAnimLevel ) + 0.5f );
+		if ( d_saberCombat->integer && ms != base )
+		{
+			gi.Printf( "[%d] %s Open %d ms (%s; style x%.2f of %d)\n", level.time,
+				victim->NPC_type ? victim->NPC_type : "player", ms, cause ? cause : "?",
+				WP_SaberStyleOpenMult( victim->client->ps.saberAnimLevel ), base );
+		}
+	}
 	WP_SaberSetOpen( victim, ms );
 	if ( opener && victim && victim->client && victim->health > 0 && ms > 0 )
 	{
 		WP_SaberFreeOpener( opener, victim, cause, qfalse );
 	}
+	return ms;
 }
 
 /*
@@ -2678,8 +2721,8 @@ static void WP_SaberGuardPay( gentity_t *ent, gentity_t *attacker, int cost, qbo
 	{
 		return;
 	}
-	const int openMs = g_saberOpenLong ? g_saberOpenLong->integer : 1500;
-	WP_SaberOpenBy( ent, ( attacker && attacker->client ) ? attacker : NULL, openMs, "guard drained" );
+	const int openMs = WP_SaberOpenBy( ent, ( attacker && attacker->client ) ? attacker : NULL,
+		g_saberOpenLong ? g_saberOpenLong->integer : 1500, "guard drained" );	//(x the style's openMult)
 	if ( ent->NPC )
 	{//boss stages and the target bar read this as "guard broken"; the Force comes back when it ends (NPC_BSJedi_Default)
 		ent->NPC->guardBreakTime = level.time + openMs;
@@ -2740,7 +2783,8 @@ A raised Guard stops an in-hand swing. Returns qtrue if the swing glanced off (d
 - A perfect parry (the player's timed tap) is free and
   leaves the attacker Open: short, or medium if the swing was a heavy attack or kata.
 - Anything else costs the blocker Force once per swing: the attacker's style stopCost
-  (g_saberHeavyStopCost for a heavy), x0.85 / x0.7 at Saber Defense 2 / 3.
+  (g_saberHeavyStopCost for a heavy), times the blocker's style ownStopMult, x0.85 / x0.7 at
+  Saber Defense 2 / 3 (WP_SaberStopCost).
 */
 qboolean WP_SaberParry( gentity_t *victim, gentity_t *attacker, int saberNum, int bladeNum );
 qboolean WP_InPerfectParryWindowVs( const gentity_t *self, const gentity_t *attacker, qboolean missile );
@@ -2830,6 +2874,26 @@ qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const c
 	return qtrue;
 }
 
+//Force a guard pays to stop one of the attacker's swings: the attacker's style stopCost (a heavy:
+//g_saberHeavyStopCost), times the defender's style ownStopMult, less for Saber Defense 2-3
+static int WP_SaberStopCost( gentity_t *defender, gentity_t *attacker, qboolean heavy )
+{
+	const playerState_t *dps = &defender->client->ps;
+	int cost = heavy ? ( g_saberHeavyStopCost ? g_saberHeavyStopCost->integer : 50 )
+		: WP_SaberStyleSheet( attacker->client->ps.saberAnimLevel )->stopCost;
+	cost = (int)( cost * WP_SaberStyleOwnStopMult( dps->saberAnimLevel ) + 0.5f );
+	const int defLevel = dps->forcePowerLevel[FP_SABER_DEFENSE];
+	if ( defLevel >= FORCE_LEVEL_3 )
+	{
+		cost = cost * 7 / 10;
+	}
+	else if ( defLevel >= FORCE_LEVEL_2 )
+	{
+		cost = cost * 85 / 100;
+	}
+	return Q_max( 1, cost );
+}
+
 static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int saberNum, int bladeNum, qboolean heavy, int attackPower )
 {
 	static int	s_stopBy[MAX_GENTITIES];
@@ -2915,19 +2979,8 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 	s_stopsTaken[d] = ( level.time < s_stopsTime[d] || level.time - s_stopsTime[d] > 3000 ) ? 1 : s_stopsTaken[d] + 1;
 	s_stopsTime[d] = level.time;
 
-	int cost = heavy ? ( g_saberHeavyStopCost ? g_saberHeavyStopCost->integer : 50 )
-		: WP_SaberStyleSheet( aps->saberAnimLevel )->stopCost;
-	const int defLevel = dps->forcePowerLevel[FP_SABER_DEFENSE];
-	if ( defLevel >= FORCE_LEVEL_3 )
-	{
-		cost = cost * 7 / 10;
-	}
-	else if ( defLevel >= FORCE_LEVEL_2 )
-	{
-		cost = cost * 85 / 100;
-	}
 	const int forceBefore = dps->forcePower;
-	WP_SaberGuardPay( defender, attacker, Q_max( 1, cost ) );
+	WP_SaberGuardPay( defender, attacker, WP_SaberStopCost( defender, attacker, heavy ) );
 	if ( defender->s.number == 0 )
 	{//remember it: a tap just after still upgrades it (WP_PerfectParryThink)
 		s_lateStop.attacker = attacker->s.number + 1;
@@ -3884,12 +3937,45 @@ Both fighters are in live strikes and one blade reaches the other's body while t
 almost touching (within g_saberTradeClash units). The blades met on screen, so it is a clash, not a
 cut: both swings bounce, sparks and clang, no damage, no Force cost. The same for player and NPCs.
 A trade where the blades are well apart still cuts (whoever gets there first).
+Dual with both blades lit: if the victim's off-hand blade is the one that met it, it's a guard stop
+instead (x1.5 cost, only the attacker bounces).
 Returns qtrue if it clashed.
 */
 extern cvar_t *g_saberTradeClash;
 static qboolean WP_DetSaberLockGate( gentity_t *a, gentity_t *b, int aPow, int bPow, qboolean forceLock );
 qboolean WP_SabersCheckLock( gentity_t *ent1, gentity_t *ent2 );
 void WP_SaberBlockEffect( gentity_t *attacker, int saberNum, int bladeNum, vec3_t position, vec3_t normal, qboolean cutNotBlock );
+static qboolean WP_SaberDualBothLit( playerState_t *ps )
+{
+	return (qboolean)( ps->saberAnimLevel == SS_DUAL && ps->dualSabers && ps->saber[0].Active() && ps->saber[1].Active() );
+}
+
+//Dual's off-hand blade met the other fighter's swing while Dual attacks: a guard stop at x1.5 its cost.
+//Only the other fighter bounces; Dual's swing carries on. (tracer, saberNum, bladeNum: the blade being traced, for the spark)
+static void WP_SaberOffHandGuard( gentity_t *dual, gentity_t *other, gentity_t *tracer, int saberNum, int bladeNum, vec3_t spot, float dist )
+{
+	playerState_t *ops = &other->client->ps;
+	if ( ops->saberBlocked == BLOCKED_ATK_BOUNCE )
+	{//(already stopped this swing)
+		return;
+	}
+	const int cost = WP_SaberStopCost( dual, other, WP_IsHeavyAttack( other ) ) * 3 / 2;
+	ops->saberBounceMove = PM_SaberBounceForAttack( ops->saberMove );
+	ops->saberBlocked = BLOCKED_ATK_BOUNCE;
+	ops->saberEventFlags |= SEF_BLOCKED;
+	extern void Jedi_PhraseBreak( gentity_t *npc );
+	Jedi_PhraseBreak( other );
+	vec3_t up = { 0, 0, 1 };
+	WP_SaberBlockEffect( tracer, saberNum, bladeNum, spot, up, qfalse );
+	WP_SaberBlockSound( tracer, tracer == dual ? other : dual, saberNum, bladeNum );
+	if ( g_debugBlock && g_debugBlock->integer && ( dual->s.number == 0 || other->s.number == 0 ) )
+	{
+		gi.Printf( "[%d] " S_COLOR_CYAN "OFF-HAND GUARD" S_COLOR_WHITE " %s's off-hand blade stopped %s's swing mid-attack (blades %.1f apart): %d Force, their swing carries on\n",
+			level.time, dual->NPC_type ? dual->NPC_type : "player", other->NPC_type ? other->NPC_type : "player", dist, cost );
+	}
+	WP_SaberGuardPay( dual, other, cost );
+}
+
 static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int saberNum, int bladeNum )
 {
 	const float gap = g_saberTradeClash ? g_saberTradeClash->value : 0.0f;
@@ -3915,6 +4001,7 @@ static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int 
 	vec3_t aTip, onA, onV, best = { 0 };
 	VectorMA( ab->muzzlePoint, ab->length, ab->muzzleDir, aTip );
 	float bestDist = 9999.0f;
+	int bestSaber = 0;
 	for ( int s = 0; s < ( vps->dualSabers ? 2 : 1 ); s++ )
 	{
 		for ( int b = 0; b < vps->saber[s].numBlades; b++ )
@@ -3930,6 +4017,7 @@ static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int 
 			if ( d < bestDist )
 			{
 				bestDist = d;
+				bestSaber = s;
 				VectorAdd( onA, onV, best );
 				VectorScale( best, 0.5f, best );
 			}
@@ -3946,6 +4034,18 @@ static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int 
 			gi.Printf( "[%d] " S_COLOR_CYAN "TRADE LOCK" S_COLOR_WHITE " %s and %s met with heavy swings: saber lock\n",
 				level.time, attacker->NPC_type ? attacker->NPC_type : "player", victim->NPC_type ? victim->NPC_type : "player" );
 		}
+		return qtrue;
+	}
+	//Dual, both blades lit, and its off-hand blade is the one at the contact: either the victim's nearest
+	//blade, or the attacker's blade being traced (whichever fighter's swing is checked first)
+	if ( bestSaber == 1 && WP_SaberDualBothLit( vps ) )
+	{
+		WP_SaberOffHandGuard( victim, attacker, attacker, saberNum, bladeNum, best, bestDist );
+		return qtrue;
+	}
+	if ( saberNum == 1 && WP_SaberDualBothLit( aps ) )
+	{
+		WP_SaberOffHandGuard( attacker, victim, attacker, saberNum, bladeNum, best, bestDist );
 		return qtrue;
 	}
 	const qboolean already = (qboolean)( aps->saberBlocked == BLOCKED_ATK_BOUNCE && vps->saberBlocked == BLOCKED_ATK_BOUNCE );

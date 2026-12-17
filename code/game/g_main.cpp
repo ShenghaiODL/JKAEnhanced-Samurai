@@ -228,8 +228,6 @@ cvar_t	*g_saberLockTapCost;
 cvar_t	*g_saberHitStop;
 cvar_t	*g_saberCamKick;
 cvar_t	*g_saberTransitionCap;
-cvar_t	*g_saberWindupMin;
-cvar_t	*g_saberWindupCap;
 cvar_t	*g_debugBlade;
 cvar_t	*g_saboteurCloakV2;
 cvar_t	*g_bossGuardStages;
@@ -835,8 +833,6 @@ void G_InitCvars( void ) {
 	g_saberHitStop = gi.cvar( "g_saberHitStop", "60", CVAR_ARCHIVE );//saber rules: ms both fighters freeze when a cut lands (0 = off)
 	g_saberCamKick = gi.cvar( "g_saberCamKick", "1", CVAR_ARCHIVE );//saber rules: scale on the camera shake for guard collapses, perfect parries and cuts the player gives or takes (0 = off)
 	g_saberTransitionCap = gi.cvar( "g_saberTransitionCap", "400", 0 );//saber rules: ms a transition between two swings may last; a longer one (the behind-the-back spins run 650-700) is played faster to fit. 0 = stock speed
-	g_saberWindupMin = gi.cvar( "g_saberWindupMin", "300", 0 );//saber rules: ms any swing's wind-up lasts at least, in every style
-	g_saberWindupCap = gi.cvar( "g_saberWindupCap", "500", 0 );//saber rules: ms a wind-up may last; a longer one (Strong) is played faster to fit. Not telegraphed heavies. 0 = stock speed
 	g_debugBlade = gi.cvar( "g_debugBlade", "0", 0 );//1 = draw the blade each frame of a strike for 4 s (or a number above 1: that many ms): blue yours, yellow theirs, green stopped by a guard, red the part of its path inside a body
 	g_saboteurCloakV2 = gi.cvar( "g_saboteurCloakV2", "1", 0 );//1 = saboteur hit-and-fade cycle (AI_Stormtrooper.cpp), 2 = plus debug lines, 0 = stock 12 s cloak
 	g_blockReleaseGrace = gi.cvar( "g_blockReleaseGrace", "350", CVAR_ARCHIVE );//ms block stays up after releasing it; a hit in that time while starting an attack cancels the attack into a parry (0 = off)

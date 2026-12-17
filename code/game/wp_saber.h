@@ -228,22 +228,32 @@ typedef struct saberStyleSheet_s
 	int		guardAnim;	// held guard pose when no swing is coming in (-1 = the style's saber stance)
 	int		openAnim;	// the Open (off balance) pose (-1 = the stock broken parry)
 	int		neutralAnim;	// saber lit, guard not up (-1 = the saber stance, as stock)
-	int		windup;		// ms a swing's wind-up lasts at least (a shorter stock wind-up is held at full draw)
+	int		windupMin;	// ms a swing's wind-up lasts at least (a shorter stock wind-up is slowed to fit)
 	int		recover;	// ms after an NPC's attack phrase before its guard can come back up
 	int		weight;		// saber lock: how far one tap pushes
 	int		numPhrases;	// NPC attack strings (LS_A_* moves), used in turn
 	int		phraseLen[SABER_STYLE_PHRASES];
 	int		phrase[SABER_STYLE_PHRASES][SABER_PHRASE_SWINGS];
 	float	wound;		// share of max health a solid torso/head cut takes when it isn't an earned kill (0 = 0.35)
+	int		windupMax;	// ms a wind-up may last; a longer stock one is played faster to fit (0 = no cap)
+	float	strikeSpeed;	// strike (LS_A_*) play speed, 1 = stock (0 = 1)
+	float	ownStopMult;	// times the Force this style pays for each of its own guard stops (0 = 1)
+	float	openMult;		// times how long this style stays Open when someone breaks it (0 = 1)
+	int		riposteWindow;	// ms after you can act that a riposte still holds them Open (0 = g_saberRiposteKillWindow)
 } saberStyleSheet_t;
 extern qboolean WP_SaberRules( void );
 extern void WP_LoadSaberStyleSheet( void );						// ext_data/saberanims.cfg
 extern const saberStyleSheet_t *WP_SaberStyleSheet( int saberAnimLevel );
 extern int WP_SaberWindup( int saberAnimLevel );				// ms an ordinary wind-up lasts at least in this style
+extern int WP_SaberWindupMax( int saberAnimLevel );				// ms an ordinary wind-up may last in this style (0 = no cap)
+extern float WP_SaberStyleStrikeSpeed( int saberAnimLevel );
+extern float WP_SaberStyleOwnStopMult( int saberAnimLevel );
+extern float WP_SaberStyleOpenMult( int saberAnimLevel );
+extern int WP_SaberStyleRiposteWindow( int saberAnimLevel );
 extern qboolean WP_SaberGuardUp( gentity_t *ent );				// Guard raised and able to stop a swing
 extern int WP_SaberOpenTime( gentity_t *ent );					// ms of Open (off balance) left, 0 = not Open
 extern void WP_SaberSetOpen( gentity_t *ent, int ms );
-extern void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen + the opener is freed with a riposte
+extern int WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen (x the style's openMult) + the opener is freed with a riposte; returns the ms
 extern int WP_SaberSwingSide( int saberMove );	// start quadrant + 1, 0 if not a directional swing
 extern const char *WP_SaberSwingSideName( int side );	// "upper left" etc., attacker's view
 extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );	// a repeat of the last swing's side, within g_saberReadMemory

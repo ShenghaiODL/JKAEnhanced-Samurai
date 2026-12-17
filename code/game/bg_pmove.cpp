@@ -10018,15 +10018,14 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 			&& newMove == LS_S_TL2BR + ( pm->ps->heavyAttackMove - LS_A_TL2BR ) );
 		{//JKEnhanced saber rules: a transition between two swings that runs long (the behind-the-back
 		 //spins are 650-700 ms with the blade nowhere useful) is played faster, to fit g_saberTransitionCap.
-		 //A long wind-up (Strong: up to 860 ms) the same, to fit g_saberWindupCap
+		 //A long wind-up (Strong: up to 860 ms) the same, to fit the style's windupMax (saberanims.cfg)
 			extern cvar_t	*g_saberTransitionCap;
-			extern cvar_t	*g_saberWindupCap;
 			extern float	pm_saberAnimBoost;
 			extern int		PM_AnimLength( int index, animNumber_t anim );
 			extern qboolean ValidAnimFileIndex( int index );
 			const qboolean transition = (qboolean)( WP_SaberRules() && PM_SaberInTransition( newMove ) );
 			const int capMs = transition ? g_saberTransitionCap->integer
-				: ( ( windup && !heavyWindup ) ? g_saberWindupCap->integer : 0 );
+				: ( ( windup && !heavyWindup ) ? WP_SaberWindupMax( pm->ps->saberAnimLevel ) : 0 );
 			if ( capMs > 0 && pm->gent && pm->gent->client )
 			{
 				const int len = PM_AnimLength( pm->gent->client->clientInfo.animFileIndex, (animNumber_t)anim );
@@ -10056,6 +10055,10 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 			if ( WP_SaberRules() && ( windup || ( newMove >= LS_A_TL2BR && newMove <= LS_A_T2B ) ) )
 			{//a riposte swing plays quicker
 				pm_saberAnimBoost *= 1.0f / WP_SaberRiposteScale( pm->gent );
+			}
+			if ( WP_SaberRules() && newMove >= LS_A_TL2BR && newMove <= LS_A_T2B )
+			{//the style's strike speed (saberanims.cfg strikeSpeed, 1 = stock)
+				pm_saberAnimBoost *= WP_SaberStyleStrikeSpeed( pm->ps->saberAnimLevel );
 			}
 			PM_SetAnim( pm, parts, anim, setflags, saberMoveData[newMove].blendTime );
 			pm_saberAnimBoost = 1.0f;
@@ -12651,6 +12654,16 @@ void PM_WeaponLightsaber(void)
 		pm->ps->saberAnimLevel = pm->ps->saber[0].singleBladeStyle;//SS_STRONG;
 		animLevelOverridden = qtrue;
 	}
+	else if ( WP_SaberRules()
+		&& !pm->ps->dualSabers
+		&& ( pm->ps->saber[0].type == SABER_STAFF || ( pm->ps->saber[0].stylesLearned & ( 1 << SS_STAFF ) ) )
+		&& pm->ps->saber[0].numBlades > 1
+		&& pm->ps->saber[0].blade[0].active
+		&& !pm->ps->saber[0].blade[1].active )
+	{//JKEnhanced saber rules: a staff with one blade lit and no single-blade style of its own plays Medium
+		pm->ps->saberAnimLevel = SS_MEDIUM;
+		animLevelOverridden = qtrue;
+	}
 	else if ( pm->gent
 		&& cg.saberAnimLevelPending != pm->ps->saberAnimLevel
 		&& WP_SaberStyleValidForSaber( pm->gent, cg.saberAnimLevelPending ) )
@@ -12704,8 +12717,8 @@ void PM_WeaponLightsaber(void)
 			animLevelOverridden = qtrue;
 		}
 		else if ( pm->ps->saber[0].Active() )
-		{//with only one saber on, use fast style
-			pm->ps->saberAnimLevel = SS_FAST;
+		{//with only one saber on, use fast style (JKEnhanced saber rules: Medium)
+			pm->ps->saberAnimLevel = WP_SaberRules() ? SS_MEDIUM : SS_FAST;
 			animLevelOverridden = qtrue;
 		}
 	}
