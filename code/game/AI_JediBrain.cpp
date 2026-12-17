@@ -1372,6 +1372,18 @@ qboolean WP_NPCPerfectParry( gentity_t *self )
 		return qfalse;
 	}
 	const int skill = AI_JediBlockSkill( self );
+	if ( WP_SaberRules() )
+	{//masters (block skill 4-5) read a repeated side or a telegraphed heavy. No dice, no debounce.
+		extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );
+		extern qboolean WP_IsHeavyAttack( const gentity_t *ent );
+		const gentity_t *foe = self->enemy;
+		if ( skill < 4 || !foe || !foe->client )
+		{
+			return qfalse;
+		}
+		s_ppDecided[n] = (qboolean)( WP_SaberRepeatedSide( self, self->enemy, NULL ) || WP_IsHeavyAttack( foe ) );
+		return s_ppDecided[n];
+	}
 	extern cvar_t *g_saberDeterministic;
 	if ( g_saberDeterministic && g_saberDeterministic->integer )
 	{//JKEnhanced: no dice - only masters and bosses (blockSkill 5: boss characters, Desann/Luke/Tavion/

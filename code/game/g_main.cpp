@@ -241,6 +241,8 @@ cvar_t	*g_perfectParryStagger;
 cvar_t	*g_perfectParryForceGain;
 cvar_t	*g_perfectParryMax;
 cvar_t	*g_perfectParryLate;
+cvar_t	*g_saberReadMemory;
+cvar_t	*g_saberBlockedCost;
 cvar_t	*g_perfectParryMissCost;
 cvar_t	*g_heavyBlockStagger;
 cvar_t	*g_heavyBlockDamage;
@@ -841,6 +843,8 @@ void G_InitCvars( void ) {
 	g_perfectParryStagger = gi.cvar( "g_perfectParryStagger", "300", CVAR_ARCHIVE );//extra ms the parried attacker can't act
 	g_perfectParryMax = gi.cvar( "g_perfectParryMax", "500", CVAR_ARCHIVE );//saber rules: the longest perfect-parry window in ms, after every modifier
 	g_perfectParryLate = gi.cvar( "g_perfectParryLate", "60", CVAR_ARCHIVE );//saber rules: a tap this many ms after a plain stop still upgrades it to a perfect parry
+	g_saberReadMemory = gi.cvar( "g_saberReadMemory", "1500", 0 );//saber rules: ms a master remembers which side your last swing came from
+	g_saberBlockedCost = gi.cvar( "g_saberBlockedCost", "5", 0 );//saber rules: Force the attacker pays when a raised guard stops their swing
 	g_perfectParryMissCost = gi.cvar( "g_perfectParryMissCost", "5", CVAR_ARCHIVE );//saber rules: Force a tap costs when it parries nothing
 	g_perfectParryForceGain = gi.cvar( "g_perfectParryForceGain", "5", CVAR_ARCHIVE );//Force gained on a perfect parry (on top of the refund; doubled vs heavy attacks)
 	g_heavyBlockStagger = gi.cvar( "g_heavyBlockStagger", "900", CVAR_ARCHIVE );//ms a mistimed block of a heavy attack leaves the defender unable to block or attack

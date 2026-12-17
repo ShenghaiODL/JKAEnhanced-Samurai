@@ -2621,6 +2621,71 @@ static struct
 	vec3_t		point, normal;
 } s_lateStop;
 
+//the last swing each defender took a stop from: the side it came from (for a master's read)
+static int	s_sideBy[MAX_GENTITIES];	//attacker's entity number + 1, 0 = none
+static int	s_side[MAX_GENTITIES];		//WP_SaberSwingSide of that swing
+static int	s_sideMove[MAX_GENTITIES];
+static int	s_sideTime[MAX_GENTITIES];
+static int	s_sideSwing[MAX_GENTITIES];	//that attacker's swing id
+extern cvar_t	*g_saberReadMemory;
+extern cvar_t	*g_saberBlockedCost;
+
+/*
+WP_SaberSwingSide
+
+Which side a swing comes from, as the defender sees it: 1 right, -1 left, 0 centre or unknown.
+(The attacker's left is the defender's right.)
+*/
+int WP_SaberSwingSide( int saberMove )
+{
+	if ( saberMove < 0 || saberMove >= LS_MOVE_MAX )
+	{
+		return 0;
+	}
+	switch ( saberMoveData[saberMove].startQuad )
+	{
+	case Q_TL:
+	case Q_L:
+	case Q_BL:
+		return 1;
+	case Q_TR:
+	case Q_R:
+	case Q_BR:
+		return -1;
+	default:
+		return 0;
+	}
+}
+
+/*
+WP_SaberRepeatedSide
+
+True if this attacker's swing comes from the same side as the last swing this defender took from
+them, within g_saberReadMemory ms. A different attacker in between breaks it. Only an earlier
+swing counts: later frames of the same swing never do.
+*/
+qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName )
+{
+	if ( !defender || !attacker || !attacker->client )
+	{
+		return qfalse;
+	}
+	const int d = defender->s.number;
+	const int side = WP_SaberSwingSide( attacker->client->ps.saberMove );
+	const int memory = g_saberReadMemory ? g_saberReadMemory->integer : 1500;
+	if ( side == 0 || s_sideBy[d] != attacker->s.number + 1 || s_side[d] != side
+		|| s_sideSwing[d] == s_swingId[attacker->s.number]
+		|| level.time < s_sideTime[d] || level.time - s_sideTime[d] > memory )
+	{
+		return qfalse;
+	}
+	if ( moveName )
+	{
+		*moveName = saberMoveData[s_sideMove[d]].name;
+	}
+	return qtrue;
+}
+
 static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int saberNum, int bladeNum, qboolean heavy, int attackPower )
 {
 	static int	s_stopBy[MAX_GENTITIES];
@@ -2629,8 +2694,28 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 	playerState_t	*aps = &attacker->client->ps;
 	playerState_t	*dps = &defender->client->ps;
 	const int		d = defender->s.number;
-	const qboolean	perfect = (qboolean)( WP_InPerfectParryWindowVs( defender, attacker, qfalse ) );
+	qboolean		perfect = (qboolean)( WP_InPerfectParryWindowVs( defender, attacker, qfalse ) );
 	qboolean		deflected = qfalse;
+
+	if ( !perfect && defender->NPC && defender->enemy == attacker && WP_NPCPerfectParry( defender ) )
+	{//a master read the swing: a repeated side or a telegraphed heavy
+		perfect = qtrue;
+		if ( d_saberCombat->integer )
+		{
+			const char *readMove = NULL;
+			if ( WP_SaberRepeatedSide( defender, attacker, &readMove ) )
+			{
+				gi.Printf( "[%d] perfect parry: %s READ you: you repeated %s (%s side)\n", level.time,
+					defender->NPC_type ? defender->NPC_type : "?", readMove,
+					WP_SaberSwingSide( aps->saberMove ) > 0 ? "right" : "left" );
+			}
+			else
+			{
+				gi.Printf( "[%d] perfect parry: %s READ you: a telegraphed heavy\n", level.time,
+					defender->NPC_type ? defender->NPC_type : "?" );
+			}
+		}
+	}
 
 	if ( !perfect && attackPower < FORCE_LEVEL_3 )
 	{//lighter swings can glance off at an angle
@@ -2638,6 +2723,18 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 	}
 	aps->saberEventFlags |= SEF_BLOCKED;
 	WP_SaberParry( defender, attacker, saberNum, bladeNum );
+
+	{//remember this swing's side for the next read (after deciding; once per swing)
+		const int swingNow = s_swingId[attacker->s.number];
+		if ( s_sideBy[d] != attacker->s.number + 1 || s_sideSwing[d] != swingNow )
+		{
+			s_sideBy[d] = attacker->s.number + 1;
+			s_sideSwing[d] = swingNow;
+			s_side[d] = WP_SaberSwingSide( aps->saberMove );
+			s_sideMove[d] = ( aps->saberMove >= 0 && aps->saberMove < LS_MOVE_MAX ) ? aps->saberMove : 0;
+			s_sideTime[d] = level.time;
+		}
+	}
 
 	if ( perfect )
 	{
@@ -2688,6 +2785,8 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 		VectorCopy( saberHitLocation, s_lateStop.point );
 		VectorCopy( saberHitNormal, s_lateStop.normal );
 	}
+	//a blocked swing wears the attacker down too (kept even if a late tap upgrades the stop)
+	WP_SaberGuardPay( attacker, defender, g_saberBlockedCost ? g_saberBlockedCost->integer : 5 );
 	if ( defender->s.number == 0 )
 	{//attack right off a block and the parry recovery is skipped (G_CheckClampUcmd)
 		TIMER_Set( defender, "riposteWindow", 300 );
