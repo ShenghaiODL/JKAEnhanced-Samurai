@@ -2638,8 +2638,8 @@ Which side a swing comes from, as the defender sees it: 1 right, -1 left, 0 cent
 */
 int WP_SaberSwingSide( int saberMove )
 {
-	if ( saberMove < 0 || saberMove >= LS_MOVE_MAX )
-	{
+	if ( saberMove < LS_A_TL2BR || saberMove > LS_A_T2B )
+	{//only the ordinary directional swings have a side; stabs, lunge, jumps, spins, kicks are centre
 		return 0;
 	}
 	switch ( saberMoveData[saberMove].startQuad )
