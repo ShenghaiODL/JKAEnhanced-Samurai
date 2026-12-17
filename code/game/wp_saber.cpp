@@ -2172,6 +2172,8 @@ extern cvar_t *g_saberRiposteKillWindow;
 static int s_ripVictim[MAX_GENTITIES];	//victim's number + 1 (0 = none)
 static int s_ripFreeAt[MAX_GENTITIES];	//when the opener could act again
 static int s_ripHeldTo[MAX_GENTITIES];	//when the Open the riposte holds ends (0 = not holding)
+static float s_ripClosest[MAX_GENTITIES];	//closest a lit blade came to the target's middle during the held swing (log)
+static int s_ripClosestBlade[MAX_GENTITIES];	//which blade that was: saber * 10 + blade (log)
 
 static gentity_t *WP_SaberRiposteVictim( gentity_t *opener )
 {
@@ -2223,6 +2225,8 @@ static void WP_SaberRiposteHold( gentity_t *opener )
 	}
 	WP_SaberSetOpen( victim, hold );	//(re-plays the Open pose with the longer time)
 	s_ripHeldTo[n] = TIMER_Get( victim, "parryStaggered" );
+	s_ripClosest[n] = 99999.0f;
+	s_ripClosestBlade[n] = -1;
 	if ( d_saberCombat->integer )
 	{
 		gi.Printf( "[%d] riposte in time (%d ms after %s could act): %s held Open until the swing ends\n", level.time, late, oName, vName );
@@ -2259,8 +2263,11 @@ static void WP_SaberRiposteRelease( gentity_t *opener )
 		ps->torsoAnimTimer = 0;
 	}
 	if ( d_saberCombat->integer )
-	{
-		gi.Printf( "[%d] riposte over: %s guards again\n", level.time, victim->NPC_type ? victim->NPC_type : "player" );
+	{//(missed: how far apart, and how close the nearest blade got to their middle)
+		gi.Printf( "[%d] riposte over: %s guards again (missed: %.0f apart, closest blade %d.%d came %.1f from the middle)\n",
+			level.time, victim->NPC_type ? victim->NPC_type : "player",
+			Distance( opener->currentOrigin, victim->currentOrigin ),
+			s_ripClosestBlade[n] / 10 + 1, s_ripClosestBlade[n] % 10 + 1, s_ripClosest[n] );
 	}
 }
 
@@ -2334,6 +2341,35 @@ static void WP_SaberRiposteHoldThink( gentity_t *ent )
 	}
 	playerState_t *ps = &ent->client->ps;
 	const int m = ps->saberMove;
+	if ( d_saberCombat->integer )
+	{//(log) track how close the riposte's blades come to the target
+		gentity_t *victim = WP_SaberRiposteVictim( ent );
+		if ( victim )
+		{
+			const int sabers = ps->dualSabers ? 2 : 1;
+			for ( int s = 0; s < sabers; s++ )
+			{
+				for ( int b = 0; b < ps->saber[s].numBlades; b++ )
+				{
+					if ( !ps->saber[s].blade[b].active )
+					{
+						continue;
+					}
+					vec3_t toMid, nearest;
+					VectorSubtract( victim->currentOrigin, ps->saber[s].blade[b].muzzlePoint, toMid );
+					const float along = Com_Clamp( 0.0f, ps->saber[s].blade[b].length,
+						DotProduct( ps->saber[s].blade[b].muzzleDir, toMid ) );
+					VectorMA( ps->saber[s].blade[b].muzzlePoint, along, ps->saber[s].blade[b].muzzleDir, nearest );
+					const float d = Distance( nearest, victim->currentOrigin );
+					if ( d < s_ripClosest[ent->s.number] )
+					{
+						s_ripClosest[ent->s.number] = d;
+						s_ripClosestBlade[ent->s.number] = s * 10 + b;
+					}
+				}
+			}
+		}
+	}
 	if ( ent->health <= 0 || PM_InKnockDown( ps ) || TIMER_Done( ent, "riposteSwing" )
 		|| !( PM_SaberInStart( m ) || PM_SaberInAttack( m ) || PM_SaberInTransition( m ) ) )
 	{

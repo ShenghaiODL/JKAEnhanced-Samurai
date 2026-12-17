@@ -9549,6 +9549,8 @@ static saberMoveName_t PM_NPCPhraseAttack( void )
 	return LS_NONE;
 }
 
+static int s_pmStyleLogMoves = 0;	//JKEnhanced: saber moves left to log after the player's style changed (g_debugBlock)
+
 void PM_SetSaberMove(saberMoveName_t newMove)
 {
 	unsigned int setflags;
@@ -10011,6 +10013,15 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 	}
 	if (anim!=-1)
 	{
+		if ( s_pmStyleLogMoves > 0 && pm->ps->clientNum == 0 )
+		{//(finds the Dual-to-Medium mix-up: the anim each move picks just after a style change)
+			extern cvar_t *g_debugBlock;
+			s_pmStyleLogMoves--;
+			if ( g_debugBlock && g_debugBlock->integer )
+			{
+				Com_Printf( "style %d: move %s plays %s\n", pm->ps->saberAnimLevel, saberMoveData[newMove].name, animTable[anim].name );
+			}
+		}
 		extern void WP_SaberRiposteMark( gentity_t *ent, int newMove );
 		extern float WP_SaberRiposteScale( gentity_t *ent );
 		WP_SaberRiposteMark( pm->gent, newMove );
@@ -12740,6 +12751,25 @@ void PM_WeaponLightsaber(void)
 	else if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) )
 	{//if overrid the player's saberAnimLevel, let the cgame know
 		cg.saberAnimLevelPending = pm->ps->saberAnimLevel;
+	}
+	if ( pm->ps->clientNum == 0 )
+	{//JKEnhanced: log the player's style changes (g_debugBlock), and the next 3 moves' anims
+		static int s_loggedStyle = -1;
+		if ( pm->ps->saberAnimLevel != s_loggedStyle )
+		{
+			extern cvar_t *g_debugBlock;
+			if ( s_loggedStyle != -1 && g_debugBlock && g_debugBlock->integer )
+			{
+				Com_Printf( "style: %d -> %d (saber 2 %s, blade 2 %s) torso %s, legs %s, move %s\n",
+					s_loggedStyle, pm->ps->saberAnimLevel,
+					!pm->ps->dualSabers ? "none" : ( pm->ps->saber[1].Active() ? "lit" : "off" ),
+					pm->ps->saber[0].numBlades < 2 ? "none" : ( pm->ps->saber[0].blade[1].active ? "lit" : "off" ),
+					animTable[pm->ps->torsoAnim].name, animTable[pm->ps->legsAnim].name,
+					saberMoveData[pm->ps->saberMove].name );
+				s_pmStyleLogMoves = 3;
+			}
+			s_loggedStyle = pm->ps->saberAnimLevel;
+		}
 	}
 	/*
 	if ( PM_InForceGetUp( pm->ps ) )
