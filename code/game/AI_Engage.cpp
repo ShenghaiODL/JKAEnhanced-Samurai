@@ -349,6 +349,9 @@ static void ButtTrace( gentity_t *npc, gunnerReach_t *r )
 	const float	facing = DotProduct( tFwd, to );
 	const qboolean up = WP_SaberGuardUp( t );
 	const qboolean guarded = (qboolean)( up && facing < -SABER_REFLECT_MISSILE_CONE );//(the same front as for bolts)
+	//mid-swing: the hit lands but doesn't shove, or the swing would play out of reach and never land
+	const qboolean swinging = (qboolean)( t->client->ps.weapon == WP_SABER
+		&& ( PM_SaberInStart( t->client->ps.saberMove ) || PM_SaberInAttack( t->client->ps.saberMove ) ) );
 	G_Sound( t, G_SoundIndex( va( "sound/weapons/melee/punch%d", Q_irand( 1, 4 ) ) ) );
 	if ( !guarded )
 	{
@@ -360,14 +363,14 @@ static void ButtTrace( gentity_t *npc, gunnerReach_t *r )
 		{//(not G_Throw: being thrown drops every button, the guard with them)
 			VectorMA( t->client->ps.velocity, 120.0f, to, t->client->ps.velocity );
 		}
-		else
+		else if ( !swinging )
 		{
 			to[2] = 0.1f;
 			G_Throw( t, to, 80.0f );
 		}
 	}
 	ReachLog( npc, guarded ? "rifle butt - guarded, shoves them back a little"
-		: va( "rifle butt lands (%s)", up ? "guard up, but facing away from it" : "guard not up" ) );
+		: va( "rifle butt lands (%s)", swinging ? "mid-swing, no shove" : up ? "guard up, but facing away from it" : "guard not up" ) );
 }
 
 static void SetReach( gentity_t *npc, gunnerReach_t *r, int state, const char *why )

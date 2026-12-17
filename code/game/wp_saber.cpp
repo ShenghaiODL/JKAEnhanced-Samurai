@@ -2116,6 +2116,79 @@ void WP_SaberSetOpen( gentity_t *ent, int ms )
 extern qboolean PM_KickingAnim( int anim );
 extern cvar_t *g_saberRiposteWindow;
 extern cvar_t *g_saberRiposteSpeed;
+extern cvar_t *g_saberRiposteOpenCap;
+
+//who each opener last opened, and when. A marked riposte keeps that fighter Open until the swing
+//is done (capped), so the riposte can't arrive after the opening is over. Statics: no save change.
+static int s_ripVictim[MAX_GENTITIES];	//victim's number + 1 (0 = none)
+static int s_ripOpenAt[MAX_GENTITIES];
+static int s_ripHeldTo[MAX_GENTITIES];	//when the Open the riposte holds ends (0 = not holding)
+
+static gentity_t *WP_SaberRiposteVictim( gentity_t *opener )
+{
+	const int v = s_ripVictim[opener->s.number] - 1;
+	gentity_t *victim = ( v >= 0 && v < MAX_GENTITIES ) ? &g_entities[v] : NULL;
+	return ( victim && victim->inuse && victim->client && victim->health > 0 ) ? victim : NULL;
+}
+
+//the riposte started: keep its target Open up to the cap
+static void WP_SaberRiposteHold( gentity_t *opener )
+{
+	const int n = opener->s.number;
+	s_ripHeldTo[n] = 0;
+	gentity_t *victim = WP_SaberRiposteVictim( opener );
+	if ( !victim || WP_SaberOpenTime( victim ) <= 0 )
+	{//(already recovered: the riposte came too late)
+		return;
+	}
+	const int cap = g_saberRiposteOpenCap ? g_saberRiposteOpenCap->integer : 1200;
+	const int left = s_ripOpenAt[n] + cap - level.time;
+	if ( left <= WP_SaberOpenTime( victim ) )
+	{
+		return;
+	}
+	WP_SaberSetOpen( victim, left );	//(re-plays the Open pose with the longer time)
+	s_ripHeldTo[n] = TIMER_Get( victim, "parryStaggered" );
+	if ( d_saberCombat->integer )
+	{
+		gi.Printf( "[%d] riposte holds %s Open for %d ms\n", level.time, victim->NPC_type ? victim->NPC_type : "player", left );
+	}
+}
+
+//the riposte's strike is over. If it missed, the Open it was holding ends now
+static void WP_SaberRiposteRelease( gentity_t *opener )
+{
+	const int n = opener->s.number;
+	const int heldTo = s_ripHeldTo[n];
+	s_ripHeldTo[n] = 0;
+	gentity_t *victim = WP_SaberRiposteVictim( opener );
+	if ( !heldTo || !victim || TIMER_Done( victim, "parryStaggered" ) || TIMER_Get( victim, "parryStaggered" ) != heldTo )
+	{//not holding, already cut, or something else knocked them Open for longer
+		return;
+	}
+	TIMER_Remove( victim, "parryStaggered" );
+	if ( victim->NPC && TIMER_Exists( victim, "attackDelay" ) && TIMER_Get( victim, "attackDelay" ) == heldTo )
+	{
+		TIMER_Remove( victim, "attackDelay" );
+	}
+	if ( WP_SaberOpenTime( victim ) > 0 )
+	{//(an NPC's guard break still runs)
+		return;
+	}
+	playerState_t *ps = &victim->client->ps;
+	if ( ps->weapon == WP_SABER && !PM_InKnockDown( ps ) && ps->saberLockTime <= level.time )
+	{//out of the Open pose (as a cut on someone Open does)
+		ps->saberMove = ps->saberMoveNext = LS_READY;
+		ps->saberBounceMove = LS_NONE;
+		ps->saberBlocked = BLOCKED_NONE;
+		ps->weaponTime = 0;
+		ps->torsoAnimTimer = 0;
+	}
+	if ( d_saberCombat->integer )
+	{
+		gi.Printf( "[%d] riposte over: %s guards again\n", level.time, victim->NPC_type ? victim->NPC_type : "player" );
+	}
+}
 
 static void WP_SaberClearToReady( playerState_t *ps )
 {//(the same fields ClientThink_real's riposte block clears)
@@ -2143,6 +2216,9 @@ void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause
 	const char *oName = opener->NPC_type ? opener->NPC_type : "player";
 	const char *vName = ( victim && victim->NPC_type ) ? victim->NPC_type : "player";
 	const int window = g_saberRiposteWindow ? g_saberRiposteWindow->integer : 500;
+	s_ripVictim[opener->s.number] = victim ? victim->s.number + 1 : 0;
+	s_ripOpenAt[opener->s.number] = level.time;
+	s_ripHeldTo[opener->s.number] = 0;
 	//free at once only from a plain move: not a live strike, and the torso is playing that move's own anim
 	//(a kick, a lock-win anim or a push gesture is not cut)
 	//noCut: the lock win site always waits out the anim (its lock time is already cleared)
@@ -2229,6 +2305,7 @@ void WP_SaberRiposteMark( gentity_t *ent, int newMove )
 	if ( PM_SaberInAttack( newMove ) && PM_SaberInAttack( oldMove ) )
 	{//a swing straight into a swing: only the first is the riposte
 		TIMER_Remove( ent, "riposteSwing" );
+		WP_SaberRiposteRelease( ent );
 		return;
 	}
 	//the wind-up, or the first attack/transition out of a return or bounce (an opener that waited)
@@ -2245,11 +2322,13 @@ void WP_SaberRiposteMark( gentity_t *ent, int newMove )
 				gi.Printf( "[%d] RIPOSTE %s: %s at x%.2f\n", level.time, ent->NPC_type ? ent->NPC_type : "player",
 					saberMoveData[newMove].name, g_saberRiposteSpeed ? g_saberRiposteSpeed->value : 0.87f );
 			}
+			WP_SaberRiposteHold( ent );
 		}
 	}
 	else if ( TIMER_Exists( ent, "riposteSwing" ) && !PM_SaberInStart( newMove ) && !PM_SaberInAttack( newMove ) )
 	{
 		TIMER_Remove( ent, "riposteSwing" );
+		WP_SaberRiposteRelease( ent );
 	}
 }
 
@@ -7374,6 +7453,21 @@ clears it (WP_PerfectParrySuccess), so a stamp that is still there was not used.
 - Late press: a new tap within g_perfectParryLate ms of a plain stop upgrades that stop to a
   perfect parry and gives back the Force it cost. Once per stopped blow.
 */
+//a parry tap that caught nothing: costs Force, but never the last point
+//(only a blow the guard stops can collapse it, so a miss can't open you by itself)
+static void WP_PerfectParryMissPay( gentity_t *player, qboolean say )
+{
+	const int cost = Q_min( g_perfectParryMissCost->integer, player->client->ps.forcePower - 1 );
+	if ( cost > 0 )
+	{
+		WP_SaberGuardPay( player, NULL, cost );
+	}
+	if ( say )
+	{
+		gi.Printf( "parry: missed tap, -%d Force\n", Q_max( cost, 0 ) );
+	}
+}
+
 void WP_PerfectParryThink( gentity_t *player )
 {
 	static int		s_seenStamp = 0;	//the tap we're waiting on
@@ -7390,11 +7484,7 @@ void WP_PerfectParryThink( gentity_t *player )
 	{//the last tap was replaced or used. Used = cleared to 0 and is not a miss
 		if ( stamp != 0 && !s_seenBolt && s_seenStamp != s_usedStamp )
 		{
-			WP_SaberGuardCost( player, NULL, g_perfectParryMissCost->integer );
-			if ( say )
-			{
-				gi.Printf( "parry: missed tap, -%d Force\n", g_perfectParryMissCost->integer );
-			}
+			WP_PerfectParryMissPay( player, say );
 		}
 	}
 	if ( stamp == 0 )
@@ -7428,11 +7518,7 @@ void WP_PerfectParryThink( gentity_t *player )
 		s_seenStamp = 0;
 		if ( !s_seenBolt )
 		{
-			WP_SaberGuardCost( player, NULL, g_perfectParryMissCost->integer );
-			if ( say )
-			{
-				gi.Printf( "parry: missed tap, -%d Force\n", g_perfectParryMissCost->integer );
-			}
+			WP_PerfectParryMissPay( player, say );
 		}
 	}
 }
