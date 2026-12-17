@@ -1873,23 +1873,33 @@ qboolean WP_SaberRules( void )
 static const saberStyleSheet_t s_defaultStyleSheet[SS_NUM_SABER_STYLES] =
 {
 	//	stop	arc		guard	Open pose		Neutral			windup	recover	weight	phrases
-	{	20,		200,	-1,		-1,				BOTH_STAND1,	300,	500,	2,		0 },	// SS_NONE
-	{	12,		200,	-1,		BOTH_H1_S1_TR,	BOTH_STAND1,	200,	350,	1,		4, { 4, 3, 4, 3 },	// SS_FAST: long, light strings
-		{ PH( L2R, R2L, L2R, T2B ), PH( TR2BL, BL2TR, R2L, T2B ), PH( BR2TL, TL2BR, R2L, L2R ), PH( T2B, R2L, L2R, T2B ) } },
+	//	then: wound, windupMax, strikeSpeed, ownStopMult, openMult, riposteWindow (Part 3 style table)
+	{	20,		200,	-1,		-1,				BOTH_STAND1,	300,	500,	2,		0, { 0 }, { { 0 } },	// SS_NONE
+		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
+	{	12,		220,	-1,		BOTH_H1_S1_TR,	BOTH_STAND1,	200,	350,	1,		4, { 4, 3, 4, 3 },	// SS_FAST: long, light strings
+		{ PH( L2R, R2L, L2R, T2B ), PH( TR2BL, BL2TR, R2L, T2B ), PH( BR2TL, TL2BR, R2L, L2R ), PH( T2B, R2L, L2R, T2B ) },
+		0.20f,	300,	1.0f,	1.2f,	0.75f,	0 },
 	{	20,		200,	-1,		BOTH_H1_S1_T_,	BOTH_STAND1,	300,	500,	2,		4, { 3, 2, 3, 2 },	// SS_MEDIUM
-		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ), PH( TR2BL, BL2TR, T2B, T2B ), PH( BR2TL, TL2BR, T2B, T2B ) } },
-	{	32,		200,	-1,		BOTH_H1_S1_BL,	BOTH_STAND1,	450,	750,	3,		4, { 1, 2, 1, 2 },	// SS_STRONG: one or two big swings
-		{ PH( T2B, T2B, T2B, T2B ), PH( TL2BR, TR2BL, T2B, T2B ), PH( R2L, T2B, T2B, T2B ), PH( BL2TR, T2B, T2B, T2B ) } },
-	{	40,		200,	-1,		BOTH_H1_S1_BR,	BOTH_STAND1,	450,	800,	3,		3, { 2, 1, 2 },		// SS_DESANN
-		{ PH( T2B, R2L, T2B, T2B ), PH( TR2BL, T2B, T2B, T2B ), PH( L2R, T2B, T2B, T2B ) } },
-	{	24,		200,	-1,		BOTH_H1_S1_TL,	BOTH_STAND1,	200,	450,	2,		3, { 3, 2, 4 },		// SS_TAVION
-		{ PH( TL2BR, R2L, TL2BR, T2B ), PH( R2L, T2B, T2B, T2B ), PH( TR2BL, BL2TR, R2L, T2B ) } },
-	{	20,		200,	-1,		BOTH_H1_S1_T_,	BOTH_STAND1,	300,	500,	2,		2, { 3, 2 },		// SS_KATARN
-		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ) } },
-	{	16,		260,	-1,		BOTH_H6_S6_T_,	BOTH_STAND1,	250,	450,	2,		3, { 4, 3, 3 },		// SS_DUAL: many light hits
-		{ PH( L2R, R2L, L2R, R2L ), PH( TL2BR, TR2BL, T2B, T2B ), PH( BR2TL, BL2TR, R2L, T2B ) } },
+		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ), PH( TR2BL, BL2TR, T2B, T2B ), PH( BR2TL, TL2BR, T2B, T2B ) },
+		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
+	{	32,		180,	-1,		BOTH_H1_S1_BL,	BOTH_STAND1,	450,	750,	3,		4, { 1, 2, 1, 2 },	// SS_STRONG: one or two big swings
+		{ PH( T2B, T2B, T2B, T2B ), PH( TL2BR, TR2BL, T2B, T2B ), PH( R2L, T2B, T2B, T2B ), PH( BL2TR, T2B, T2B, T2B ) },
+		0.50f,	550,	1.0f,	0.8f,	1.3f,	0 },
+	{	40,		180,	-1,		BOTH_H1_S1_BR,	BOTH_STAND1,	500,	800,	3,		3, { 2, 1, 2 },		// SS_DESANN
+		{ PH( T2B, R2L, T2B, T2B ), PH( TR2BL, T2B, T2B, T2B ), PH( L2R, T2B, T2B, T2B ) },
+		0.55f,	600,	1.0f,	0.7f,	1.5f,	0 },
+	{	24,		180,	-1,		BOTH_H1_S1_TL,	BOTH_STAND1,	200,	450,	2,		3, { 3, 2, 4 },		// SS_TAVION
+		{ PH( TL2BR, R2L, TL2BR, T2B ), PH( R2L, T2B, T2B, T2B ), PH( TR2BL, BL2TR, R2L, T2B ) },
+		0.40f,	300,	1.0f,	1.1f,	1.0f,	0 },
+	{	20,		200,	-1,		BOTH_H1_S1_T_,	BOTH_STAND1,	300,	500,	2,		2, { 3, 2 },		// SS_KATARN: Medium's numbers
+		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ) },
+		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
+	{	16,		260,	-1,		BOTH_H6_S6_T_,	BOTH_STAND1,	200,	450,	2,		3, { 4, 3, 3 },		// SS_DUAL: many light hits, follows a riposte up best
+		{ PH( L2R, R2L, L2R, R2L ), PH( TL2BR, TR2BL, T2B, T2B ), PH( BR2TL, BL2TR, R2L, T2B ) },
+		0.25f,	300,	1.0f,	1.2f,	0.9f,	150 },
 	{	18,		280,	-1,		BOTH_H7_S7_T_,	BOTH_STAND1,	300,	500,	2,		3, { 3, 4, 2 },		// SS_STAFF
-		{ PH( R2L, L2R, T2B, T2B ), PH( TL2BR, BR2TL, TR2BL, BL2TR ), PH( T2B, R2L, T2B, T2B ) } },
+		{ PH( R2L, L2R, T2B, T2B ), PH( TL2BR, BR2TL, TR2BL, BL2TR ), PH( T2B, R2L, T2B, T2B ) },
+		0.35f,	400,	1.0f,	1.0f,	1.3f,	0 },
 };
 #undef PH
 static saberStyleSheet_t	s_styleSheet[SS_NUM_SABER_STYLES];
@@ -1911,18 +1921,34 @@ static float WP_SaberStyleWound( int saberAnimLevel )
 	return w > 0.0f ? w : 0.35f;
 }
 
-//ms an ordinary wind-up lasts at least in this style: its sheet's "windup", kept between
-//g_saberWindupMin and g_saberWindupCap so no style opens much faster than the rest
+//ms an ordinary wind-up lasts at least in this style (its sheet's windupMin)
 int WP_SaberWindup( int saberAnimLevel )
 {
-	extern cvar_t *g_saberWindupMin;
-	extern cvar_t *g_saberWindupCap;
-	int ms = WP_SaberStyleSheet( saberAnimLevel )->windup;
-	if ( g_saberWindupCap->integer > 0 )
-	{
-		ms = Q_min( ms, g_saberWindupCap->integer );
-	}
-	return Q_max( ms, g_saberWindupMin->integer );
+	return Q_max( 0, WP_SaberStyleSheet( saberAnimLevel )->windupMin );
+}
+
+//ms an ordinary wind-up may last in this style; a longer one plays faster to fit (0 = no cap)
+int WP_SaberWindupMax( int saberAnimLevel )
+{
+	const saberStyleSheet_t *sheet = WP_SaberStyleSheet( saberAnimLevel );
+	return sheet->windupMax > 0 ? Q_max( sheet->windupMax, sheet->windupMin ) : 0;
+}
+
+//per-style multipliers: the sheet's 0 means "not set" (1)
+static float WP_SaberStyleMult( float f )
+{
+	return f > 0.0f ? f : 1.0f;
+}
+float WP_SaberStyleStrikeSpeed( int saberAnimLevel )	{ return WP_SaberStyleMult( WP_SaberStyleSheet( saberAnimLevel )->strikeSpeed ); }
+float WP_SaberStyleOwnStopMult( int saberAnimLevel )	{ return WP_SaberStyleMult( WP_SaberStyleSheet( saberAnimLevel )->ownStopMult ); }
+float WP_SaberStyleOpenMult( int saberAnimLevel )		{ return WP_SaberStyleMult( WP_SaberStyleSheet( saberAnimLevel )->openMult ); }
+
+//ms after the opener can act that their riposte still counts as in time
+int WP_SaberStyleRiposteWindow( int saberAnimLevel )
+{
+	extern cvar_t *g_saberRiposteKillWindow;
+	const int w = WP_SaberStyleSheet( saberAnimLevel )->riposteWindow;
+	return w > 0 ? w : ( g_saberRiposteKillWindow ? g_saberRiposteKillWindow->integer : 100 );
 }
 
 static void WP_ParseSaberStyleBlock( const char **p, saberStyleSheet_t *sheet )
@@ -1944,7 +1970,12 @@ static void WP_ParseSaberStyleBlock( const char **p, saberStyleSheet_t *sheet )
 		int n = 0;
 		if ( !Q_stricmp( token, "stopCost" ) )		{ if ( !COM_ParseInt( p, &n ) ) sheet->stopCost = n; }
 		else if ( !Q_stricmp( token, "guardArc" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->guardArc = n; }
-		else if ( !Q_stricmp( token, "windup" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windup = n; }
+		else if ( !Q_stricmp( token, "windupMin" ) || !Q_stricmp( token, "windup" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windupMin = n; }//("windup" = the old name)
+		else if ( !Q_stricmp( token, "windupMax" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windupMax = n; }
+		else if ( !Q_stricmp( token, "riposteWindow" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->riposteWindow = n; }
+		else if ( !Q_stricmp( token, "strikeSpeed" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->strikeSpeed = f; }
+		else if ( !Q_stricmp( token, "ownStopMult" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->ownStopMult = f; }
+		else if ( !Q_stricmp( token, "openMult" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->openMult = f; }
 		else if ( !Q_stricmp( token, "recover" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->recover = n; }
 		else if ( !Q_stricmp( token, "weight" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->weight = n; }
 		else if ( !Q_stricmp( token, "wound" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->wound = f; }
