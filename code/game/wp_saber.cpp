@@ -2113,6 +2113,156 @@ void WP_SaberSetOpen( gentity_t *ent, int ms )
 	}
 }
 
+extern qboolean PM_KickingAnim( int anim );
+extern cvar_t *g_saberRiposteWindow;
+extern cvar_t *g_saberRiposteSpeed;
+
+static void WP_SaberClearToReady( playerState_t *ps )
+{//(the same fields ClientThink_real's riposte block clears)
+	ps->weaponTime = 0;
+	ps->saberMove = ps->saberMoveNext = LS_READY;
+	ps->saberBlocked = BLOCKED_NONE;
+	ps->saberBounceMove = LS_NONE;
+	ps->torsoAnimTimer = 0;
+}
+
+/*
+WP_SaberFreeOpener
+
+The half of "X opened Y" that helps the opener. From a plain move they are freed at once (a kick, a
+lock-win anim, a push gesture or a live strike is not cut); the riposte window then starts when they
+can act. A live strike is freed when it turns into a bounce (WP_SaberFreeOpenerThink).
+*/
+void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause, qboolean noCut )
+{
+	if ( !WP_SaberRules() || !opener || !opener->client || opener->health <= 0 || opener->client->ps.weapon != WP_SABER )
+	{
+		return;
+	}
+	playerState_t *ps = &opener->client->ps;
+	const char *oName = opener->NPC_type ? opener->NPC_type : "player";
+	const char *vName = ( victim && victim->NPC_type ) ? victim->NPC_type : "player";
+	const int window = g_saberRiposteWindow ? g_saberRiposteWindow->integer : 500;
+	//free at once only from a plain move: not a live strike, and the torso is playing that move's own anim
+	//(a kick, a lock-win anim or a push gesture is not cut)
+	//noCut: the lock win site always waits out the anim (its lock time is already cleared)
+	const qboolean live = PM_SaberInAttack( ps->saberMove );
+	const qboolean plain = (qboolean)( !noCut && !live && !PM_InKnockDown( ps ) && ps->saberLockTime <= level.time
+		&& !PM_SuperBreakWinAnim( ps->torsoAnim ) && !PM_SuperBreakLoseAnim( ps->torsoAnim )
+		&& !PM_KickingAnim( ps->legsAnim ) && !PM_KickingAnim( ps->torsoAnim )
+		&& PM_InAnimForSaberMove( ps->torsoAnim, ps->saberMove ) );
+	if ( plain )
+	{
+		WP_SaberClearToReady( ps );
+		TIMER_Set( opener, "riposteFrom", window );
+		if ( d_saberCombat->integer )
+		{
+			gi.Printf( "[%d] OPENED %s by %s (%s): %s freed, riposte for %d ms\n", level.time, vName, oName, cause, oName, window );
+		}
+		return;
+	}
+	if ( live )
+	{//freed when this strike turns into a bounce, parry or return (WP_SaberFreeOpenerThink)
+		TIMER_Set( opener, "freeOpener", 400 );
+	}
+	//the riposte window starts when they can act
+	const int wait = Q_max( Q_max( ps->torsoAnimTimer, ps->weaponTime ), 0 );
+	TIMER_Set( opener, "riposteFrom", window + wait );
+	if ( d_saberCombat->integer )
+	{
+		gi.Printf( "[%d] OPENED %s by %s (%s): riposte after %s's anim\n", level.time, vName, oName, cause, oName );
+	}
+}
+
+//each frame: an opener caught in a live strike is freed once it turns into a bounce, knockaway, parry or return
+void WP_SaberFreeOpenerThink( gentity_t *ent )
+{
+	if ( !WP_SaberRules() || !ent || !ent->client || TIMER_Done( ent, "freeOpener" ) )
+	{
+		return;
+	}
+	playerState_t *ps = &ent->client->ps;
+	const int m = ps->saberMove;
+	if ( PM_SaberInBounce( m ) || PM_SaberInKnockaway( m ) || PM_SaberInParry( m ) || PM_SaberInReturn( m ) )
+	{
+		TIMER_Remove( ent, "freeOpener" );
+		if ( !PM_InKnockDown( ps ) && ps->saberLockTime <= level.time )
+		{
+			WP_SaberClearToReady( ps );
+			if ( d_saberCombat->integer )
+			{
+				const char *n = ent->NPC_type ? ent->NPC_type : "player";
+				gi.Printf( "[%d] %s freed out of the bounce\n", level.time, n );
+			}
+		}
+	}
+}
+
+/*
+WP_SaberOpenBy
+
+One entry point for "opener knocked victim Open": the Open, plus the opener is freed with a riposte.
+opener may be NULL (a plain Open).
+*/
+void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause )
+{
+	WP_SaberSetOpen( victim, ms );
+	if ( opener && victim && victim->client && victim->health > 0 && ms > 0 )
+	{
+		WP_SaberFreeOpener( opener, victim, cause, qfalse );
+	}
+}
+
+/*
+WP_SaberRiposteMark
+
+Called as a saber move starts. A wind-up that starts while "riposteFrom" runs is the riposte: it is
+marked (first swing only). The mark clears when the swing's moves end.
+*/
+void WP_SaberRiposteMark( gentity_t *ent, int newMove )
+{
+	if ( !WP_SaberRules() || !ent || !ent->client )
+	{
+		return;
+	}
+	const int oldMove = ent->client->ps.saberMove;	//(still the old move: pmove assigns it after this)
+	if ( PM_SaberInAttack( newMove ) && PM_SaberInAttack( oldMove ) )
+	{//a swing straight into a swing: only the first is the riposte
+		TIMER_Remove( ent, "riposteSwing" );
+		return;
+	}
+	//the wind-up, or the first attack/transition out of a return or bounce (an opener that waited)
+	const qboolean firstOut = (qboolean)( ( PM_SaberInAttack( newMove ) || PM_SaberInTransition( newMove ) )
+		&& !PM_SaberInStart( oldMove ) && !PM_SaberInAttack( oldMove ) && !PM_SaberInTransition( oldMove ) );
+	if ( ( newMove >= LS_S_TL2BR && newMove <= LS_S_T2B ) || firstOut )
+	{
+		if ( !TIMER_Done( ent, "riposteFrom" ) )
+		{
+			TIMER_Remove( ent, "riposteFrom" );
+			TIMER_Set( ent, "riposteSwing", 1500 );
+			if ( d_saberCombat->integer )
+			{
+				gi.Printf( "[%d] RIPOSTE %s: %s at x%.2f\n", level.time, ent->NPC_type ? ent->NPC_type : "player",
+					saberMoveData[newMove].name, g_saberRiposteSpeed ? g_saberRiposteSpeed->value : 0.87f );
+			}
+		}
+	}
+	else if ( TIMER_Exists( ent, "riposteSwing" ) && !PM_SaberInStart( newMove ) && !PM_SaberInAttack( newMove ) )
+	{
+		TIMER_Remove( ent, "riposteSwing" );
+	}
+}
+
+//the speed of a marked riposte swing (anim time is divided by this); 1 otherwise
+float WP_SaberRiposteScale( gentity_t *ent )
+{
+	if ( !WP_SaberRules() || !ent || !ent->client || TIMER_Done( ent, "riposteSwing" ) )
+	{
+		return 1.0f;
+	}
+	return g_saberRiposteSpeed ? Com_Clamp( 0.5f, 1.0f, g_saberRiposteSpeed->value ) : 0.87f;
+}
+
 typedef enum
 {
 	GUARD_UP = 0,
@@ -2372,7 +2522,7 @@ WP_SaberGuardPay
 Takes Force off a guard. At 0 the guard collapses: Open (long), with the bark and the clang.
 The stop that emptied it still held. NPCs with no Force pool (or g_npcForcePool 0) pay nothing.
 */
-static void WP_SaberGuardPay( gentity_t *ent, gentity_t *attacker, int cost )
+static void WP_SaberGuardPay( gentity_t *ent, gentity_t *attacker, int cost, qboolean noRegenPause = qfalse )
 {
 	if ( !ent || !ent->client || ent->health <= 0 || cost <= 0 )
 	{
@@ -2389,7 +2539,7 @@ static void WP_SaberGuardPay( gentity_t *ent, gentity_t *attacker, int cost )
 	}
 	ps->forcePower = Q_max( 0, ps->forcePower - cost );
 	const int pause = level.time + ( g_saberGuardRegenPause ? g_saberGuardRegenPause->integer : 1000 );
-	if ( ps->forcePowerRegenDebounceTime < pause )
+	if ( !noRegenPause && ps->forcePowerRegenDebounceTime < pause )
 	{
 		ps->forcePowerRegenDebounceTime = pause;
 	}
@@ -2402,7 +2552,7 @@ static void WP_SaberGuardPay( gentity_t *ent, gentity_t *attacker, int cost )
 		return;
 	}
 	const int openMs = g_saberOpenLong ? g_saberOpenLong->integer : 1500;
-	WP_SaberSetOpen( ent, openMs );
+	WP_SaberOpenBy( ent, ( attacker && attacker->client ) ? attacker : NULL, openMs, "guard drained" );
 	if ( ent->NPC )
 	{//boss stages and the target bar read this as "guard broken"; the Force comes back when it ends (NPC_BSJedi_Default)
 		ent->NPC->guardBreakTime = level.time + openMs;
@@ -2470,16 +2620,128 @@ qboolean WP_InPerfectParryWindowVs( const gentity_t *self, const gentity_t *atta
 extern qboolean WP_NPCPerfectParry( gentity_t *self );
 void WP_PerfectParryReward( gentity_t *defender, gentity_t *attacker, qboolean heavy, qboolean ranged );
 void WP_PerfectParrySuccess( gentity_t *self, vec3_t impactPoint, vec3_t normal );
+//the player's last plain stop, for the late press (WP_PerfectParryThink)
+static struct
+{
+	int			attacker;	//entity number + 1, 0 = none
+	int			time;
+	qboolean	heavy;
+	int			cost;		//Force the stop took
+	qboolean	upgraded;
+	qboolean	collapsed;	//the stop emptied the guard: too late to upgrade
+	vec3_t		point, normal;
+} s_lateStop;
+
+//the last swing each defender took a stop from: the side it came from (for a master's read)
+static int	s_sideBy[MAX_GENTITIES];	//attacker's entity number + 1, 0 = none
+static int	s_side[MAX_GENTITIES];		//WP_SaberSwingSide of that swing
+static int	s_sideMove[MAX_GENTITIES];
+static int	s_sideTime[MAX_GENTITIES];
+static int	s_sideSwing[MAX_GENTITIES];	//that attacker's swing id
+extern cvar_t	*g_saberReadMemory;
+extern cvar_t	*g_saberBlockedCost;
+
+/*
+WP_SaberSwingSide
+
+Which side a swing comes from, as the defender sees it: 1 right, -1 left, 0 centre or unknown.
+(The attacker's left is the defender's right.)
+*/
+int WP_SaberSwingSide( int saberMove )
+{
+	if ( saberMove < LS_A_TL2BR || saberMove > LS_A_T2B )
+	{//only the ordinary directional swings have a side; stabs, lunge, jumps, spins, kicks are centre
+		return 0;
+	}
+	switch ( saberMoveData[saberMove].startQuad )
+	{
+	case Q_TL:
+	case Q_L:
+	case Q_BL:
+		return 1;
+	case Q_TR:
+	case Q_R:
+	case Q_BR:
+		return -1;
+	default:
+		return 0;
+	}
+}
+
+/*
+WP_SaberRepeatedSide
+
+True if this attacker's swing comes from the same side as the last swing this defender took from
+them, within g_saberReadMemory ms. A different attacker in between breaks it. Only an earlier
+swing counts: later frames of the same swing never do.
+*/
+qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName )
+{
+	if ( !defender || !attacker || !attacker->client )
+	{
+		return qfalse;
+	}
+	const int d = defender->s.number;
+	const int side = WP_SaberSwingSide( attacker->client->ps.saberMove );
+	const int memory = g_saberReadMemory ? g_saberReadMemory->integer : 1500;
+	if ( side == 0 || s_sideBy[d] != attacker->s.number + 1 || s_side[d] != side
+		|| s_sideSwing[d] == s_swingId[attacker->s.number]
+		|| level.time < s_sideTime[d] || level.time - s_sideTime[d] > memory )
+	{
+		return qfalse;
+	}
+	if ( moveName )
+	{
+		*moveName = saberMoveData[s_sideMove[d]].name;
+	}
+	return qtrue;
+}
+
 static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int saberNum, int bladeNum, qboolean heavy, int attackPower )
 {
 	static int	s_stopBy[MAX_GENTITIES];
 	static int	s_stopSwing[MAX_GENTITIES];//the attacker's swing id (a repeat of the same move is a new swing)
 	static int	s_stopTime[MAX_GENTITIES];
+	static qboolean	s_stopPerfect[MAX_GENTITIES];//that swing was a perfect parry
 	playerState_t	*aps = &attacker->client->ps;
 	playerState_t	*dps = &defender->client->ps;
 	const int		d = defender->s.number;
-	const qboolean	perfect = (qboolean)( WP_InPerfectParryWindowVs( defender, attacker, qfalse ) );
 	qboolean		deflected = qfalse;
+
+	//once per swing (plain or perfect): the blade stays in contact for several frames, and a dual or
+	//staff swing can have a second blade here the same frame. Only the per-contact effects repeat.
+	if ( s_stopBy[d] == attacker->s.number + 1 && s_stopSwing[d] == s_swingId[attacker->s.number]
+		&& level.time >= s_stopTime[d] && level.time - s_stopTime[d] < 1000 )
+	{
+		if ( !s_stopPerfect[d] && attackPower < FORCE_LEVEL_3 )
+		{
+			deflected = WP_GetSaberDeflectionAngle( attacker, defender );
+		}
+		aps->saberEventFlags |= SEF_BLOCKED;
+		WP_SaberParry( defender, attacker, saberNum, bladeNum );
+		return deflected;
+	}
+	qboolean		perfect = (qboolean)( WP_InPerfectParryWindowVs( defender, attacker, qfalse ) );
+
+	if ( !perfect && defender->NPC && defender->enemy == attacker && WP_NPCPerfectParry( defender ) )
+	{//a master read the swing: a repeated side or a telegraphed heavy
+		perfect = qtrue;
+		if ( d_saberCombat->integer )
+		{
+			const char *readMove = NULL;
+			if ( WP_SaberRepeatedSide( defender, attacker, &readMove ) )
+			{
+				gi.Printf( "[%d] perfect parry: %s READ you: you repeated %s (%s side)\n", level.time,
+					defender->NPC_type ? defender->NPC_type : "?", readMove,
+					WP_SaberSwingSide( aps->saberMove ) > 0 ? "right" : "left" );
+			}
+			else
+			{
+				gi.Printf( "[%d] perfect parry: %s READ you: a telegraphed heavy\n", level.time,
+					defender->NPC_type ? defender->NPC_type : "?" );
+			}
+		}
+	}
 
 	if ( !perfect && attackPower < FORCE_LEVEL_3 )
 	{//lighter swings can glance off at an angle
@@ -2488,6 +2750,22 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 	aps->saberEventFlags |= SEF_BLOCKED;
 	WP_SaberParry( defender, attacker, saberNum, bladeNum );
 
+	{//remember this swing's side for the next read (after deciding; once per swing)
+		const int swingNow = s_swingId[attacker->s.number];
+		if ( s_sideBy[d] != attacker->s.number + 1 || s_sideSwing[d] != swingNow )
+		{
+			s_sideBy[d] = attacker->s.number + 1;
+			s_sideSwing[d] = swingNow;
+			s_side[d] = WP_SaberSwingSide( aps->saberMove );
+			s_sideMove[d] = ( aps->saberMove >= 0 && aps->saberMove < LS_MOVE_MAX ) ? aps->saberMove : 0;
+			s_sideTime[d] = level.time;
+		}
+	}
+
+	s_stopBy[d] = attacker->s.number + 1;
+	s_stopSwing[d] = s_swingId[attacker->s.number];
+	s_stopTime[d] = level.time;
+	s_stopPerfect[d] = perfect;
 	if ( perfect )
 	{
 		dps->saberBounceMove = PM_KnockawayForParry( dps->saberBlocked );
@@ -2500,15 +2778,6 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 		return qfalse;
 	}
 
-	//once per swing: the blade stays in contact for several frames
-	if ( s_stopBy[d] == attacker->s.number + 1 && s_stopSwing[d] == s_swingId[attacker->s.number]
-		&& level.time >= s_stopTime[d] && level.time - s_stopTime[d] < 1000 )
-	{
-		return deflected;
-	}
-	s_stopBy[d] = attacker->s.number + 1;
-	s_stopSwing[d] = s_swingId[attacker->s.number];
-	s_stopTime[d] = level.time;
 	//how many swings in a row this guard has stopped: an NPC answers after enough (Jedi_PhraseThink)
 	s_stopsTaken[d] = ( level.time < s_stopsTime[d] || level.time - s_stopsTime[d] > 3000 ) ? 1 : s_stopsTaken[d] + 1;
 	s_stopsTime[d] = level.time;
@@ -2524,7 +2793,25 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 	{
 		cost = cost * 85 / 100;
 	}
+	const int forceBefore = dps->forcePower;
 	WP_SaberGuardPay( defender, attacker, Q_max( 1, cost ) );
+	if ( defender->s.number == 0 )
+	{//remember it: a tap just after still upgrades it (WP_PerfectParryThink)
+		s_lateStop.attacker = attacker->s.number + 1;
+		s_lateStop.time = level.time;
+		s_lateStop.heavy = heavy;
+		s_lateStop.cost = Q_max( 0, forceBefore - dps->forcePower );
+		s_lateStop.upgraded = qfalse;
+		s_lateStop.collapsed = (qboolean)( dps->forcePower <= 0 );
+		VectorCopy( saberHitLocation, s_lateStop.point );
+		VectorCopy( saberHitNormal, s_lateStop.normal );
+	}
+	//a blocked swing wears the attacker down too (kept even if a late tap upgrades the stop);
+	//not when this stop broke the guard: the attacker keeps the opening they earned
+	if ( WP_SaberOpenTime( defender ) <= 0 )
+	{
+		WP_SaberGuardPay( attacker, defender, g_saberBlockedCost ? g_saberBlockedCost->integer : 5, qtrue );//(Force regen keeps running)
+	}
 	if ( defender->s.number == 0 )
 	{//attack right off a block and the parry recovery is skipped (G_CheckClampUcmd)
 		TIMER_Set( defender, "riposteWindow", 300 );
@@ -6918,6 +7205,9 @@ qboolean WP_SabersCheckLock( gentity_t *ent1, gentity_t *ent2 )
 extern cvar_t	*g_perfectParryWindow;
 extern cvar_t	*g_perfectParryHeavyScale;
 extern cvar_t	*g_perfectParryMissileScale;
+extern cvar_t	*g_perfectParryMax;
+extern cvar_t	*g_perfectParryLate;
+extern cvar_t	*g_perfectParryMissCost;
 extern cvar_t	*g_debugParry;
 
 /*
@@ -6965,14 +7255,17 @@ static const float s_parryStyleScale[SS_NUM_SABER_STYLES] =
 
 int WP_PerfectParryWindowMs( const gentity_t *defender, const gentity_t *attacker, qboolean missile )
 {
-	float window = g_perfectParryWindow->value * G_Difficulty()->parryWindowScale;	//ext_data/difficulty.cfg
+	//saber rules: the profile's ms (400/300/200); g_perfectParryWindow x parryWindowScale is the old way
+	const qboolean rules = WP_SaberRules();
+	float window = rules ? G_Difficulty()->parryWindow : g_perfectParryWindow->value * G_Difficulty()->parryWindowScale;
 	if ( G_SpeedLevel( defender ) >= FORCE_LEVEL_3 )
 	{//JKEnhanced 4B.6: Speed 3 (Focus) - force.cfg speed.parryPct
 		window *= G_ForceTuning()->speedParryPct / 100.0f;
 	}
 	if ( missile )
 	{
-		return (int)( window * g_perfectParryMissileScale->value );
+		window *= g_perfectParryMissileScale->value;
+		return rules ? Q_min( (int)window, g_perfectParryMax->integer ) : (int)window;
 	}
 	if ( attacker && attacker->client && attacker->client->ps.weapon == WP_SABER )
 	{
@@ -6994,7 +7287,7 @@ int WP_PerfectParryWindowMs( const gentity_t *defender, const gentity_t *attacke
 			window *= g_perfectParryHeavyScale->value;
 		}
 	}
-	return (int)window;
+	return rules ? Q_min( (int)window, g_perfectParryMax->integer ) : (int)window;
 }
 
 /*
@@ -7002,7 +7295,7 @@ WP_InPerfectParryWindowVs
 
 qtrue while the player (manual block mode) is inside the perfect-parry timing window against
 this attacker: the window (WP_PerfectParryWindowMs) counts from the parry tap (tapping attack
-while holding block stamps saberBlockStartTime, gated by the perfectParryDebounce cooldown).
+while holding block stamps saberBlockStartTime; the perfectParryDebounce cooldown gates it only with g_saberRules 0).
 g_debugParry 1 prints the timing (once per frame).
 */
 qboolean WP_InPerfectParryWindowVs( const gentity_t *self, const gentity_t *attacker, qboolean missile )
@@ -7048,9 +7341,14 @@ cooldown so streams (repeater/Z-6) and multi-duelist pressure can be ridden
 tap-by-tap, consumes the current window (each parry needs its own timed tap),
 and fires the distinct audio/visual cue.
 */
+static int s_usedStamp = 0;	//the tap stamp the last perfect parry consumed
 void WP_PerfectParrySuccess( gentity_t *self, vec3_t impactPoint, vec3_t normal )
 {
 	self->client->ps.perfectParryDebounce = 0;
+	if ( self->s.number == 0 )
+	{//remember the tap this used: a re-tap in the same usercmd is not a miss (WP_PerfectParryThink)
+		s_usedStamp = self->client->ps.saberBlockStartTime;
+	}
 	self->client->ps.saberBlockStartTime = 0;
 	if ( self->s.number == 0 )
 	{//the crosshair flash is the player's (NPCs land perfect parries too, AI_JediBrain.cpp)
@@ -7058,6 +7356,79 @@ void WP_PerfectParrySuccess( gentity_t *self, vec3_t impactPoint, vec3_t normal 
 	}
 	G_SoundOnEnt( self, CHAN_ITEM, "sound/items/respawn1.wav" );
 	G_PlayEffect( "saber/saber_block", impactPoint, normal );
+}
+
+/*
+WP_PerfectParryThink (saber rules, the player, each frame after Pmove)
+
+Owns the cost of the parry tap. A tap is the stamp in saberBlockStartTime; a perfect parry
+clears it (WP_PerfectParrySuccess), so a stamp that is still there was not used.
+- Miss: a newer tap replaced it, or it outlived the longest window plus the late press.
+  Costs g_perfectParryMissCost Force. A tap with a bolt near is never charged.
+- Late press: a new tap within g_perfectParryLate ms of a plain stop upgrades that stop to a
+  perfect parry and gives back the Force it cost. Once per stopped blow.
+*/
+void WP_PerfectParryThink( gentity_t *player )
+{
+	static int		s_seenStamp = 0;	//the tap we're waiting on
+	static qboolean	s_seenBolt = qfalse;//a bolt was near when it was tapped
+	if ( !player || !player->client )
+	{
+		return;
+	}
+	playerState_t *ps = &player->client->ps;
+	const int stamp = ps->saberBlockStartTime;
+	const qboolean say = (qboolean)( ( g_debugParry && g_debugParry->integer ) || d_saberCombat->integer );
+
+	if ( stamp != s_seenStamp && s_seenStamp != 0 )
+	{//the last tap was replaced or used. Used = cleared to 0 and is not a miss
+		if ( stamp != 0 && !s_seenBolt && s_seenStamp != s_usedStamp )
+		{
+			WP_SaberGuardCost( player, NULL, g_perfectParryMissCost->integer );
+			if ( say )
+			{
+				gi.Printf( "parry: missed tap, -%d Force\n", g_perfectParryMissCost->integer );
+			}
+		}
+	}
+	if ( stamp == 0 )
+	{
+		s_seenStamp = 0;
+		return;
+	}
+	if ( stamp != s_seenStamp )
+	{//a new tap
+		s_seenStamp = stamp;
+		s_seenBolt = (qboolean)( level.time - ps->lastNearbyMissileTime < 300 );
+		gentity_t *by = ( s_lateStop.attacker > 0 ) ? &g_entities[s_lateStop.attacker - 1] : NULL;
+		const int late = level.time - s_lateStop.time;
+		if ( by && by->client && by->health > 0 && !s_lateStop.upgraded && !s_lateStop.collapsed && late >= 0 && late <= g_perfectParryLate->integer )
+		{//he was stopped a moment ago and you tapped just after: perfect after all
+			s_lateStop.upgraded = qtrue;
+			if ( say )
+			{
+				gi.Printf( "parry: LATE press %d ms after the stop -> " S_COLOR_GREEN "PERFECT" S_COLOR_WHITE "\n", late );
+			}
+			WP_PerfectParryReward( player, by, s_lateStop.heavy, qfalse );
+			WP_PerfectParrySuccess( player, s_lateStop.point, s_lateStop.normal );
+			ps->forcePower = Q_min( ps->forcePowerMax, ps->forcePower + s_lateStop.cost );
+			s_seenStamp = 0;
+			return;
+		}
+	}
+	if ( level.time - stamp > g_perfectParryMax->integer + g_perfectParryLate->integer )
+	{//nothing came
+		ps->saberBlockStartTime = 0;
+		s_seenStamp = 0;
+		if ( !s_seenBolt )
+		{
+			WP_SaberGuardCost( player, NULL, g_perfectParryMissCost->integer );
+			if ( say )
+			{
+				gi.Printf( "parry: missed tap, -%d Force\n", g_perfectParryMissCost->integer );
+			}
+		}
+	}
 }
 
 /*
@@ -7193,7 +7564,7 @@ void WP_PerfectParryReward( gentity_t *defender, gentity_t *attacker, qboolean h
 		}
 		if ( WP_SaberRules() )
 		{//the attacker is Open: short, or medium off a heavy attack or kata
-			WP_SaberSetOpen( attacker, heavy ? g_saberOpenMedium->integer : g_saberOpenShort->integer );
+			WP_SaberOpenBy( attacker, defender, heavy ? g_saberOpenMedium->integer : g_saberOpenShort->integer, "perfect parry" );
 		}
 		else
 		{
@@ -12365,7 +12736,7 @@ void WP_ResistForcePush( gentity_t *self, gentity_t *pusher, qboolean noPenalty 
 		&& !PM_SaberInSpecialAttack( self->client->ps.torsoAnim ) && TIMER_Done( self, "bossStageRecover" ) )
 	{//JKEnhanced saber rules: a push or pull that catches a saber fighter mid-swing knocks them Open
 	 //(standing or guarding they hold, and it costs them Force below)
-		WP_SaberSetOpen( self, g_saberOpenMedium ? g_saberOpenMedium->integer : 800 );
+		WP_SaberOpenBy( self, pusher, g_saberOpenMedium ? g_saberOpenMedium->integer : 800, "push" );
 		return;
 	}
 

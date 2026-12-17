@@ -10010,6 +10010,9 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 	}
 	if (anim!=-1)
 	{
+		extern void WP_SaberRiposteMark( gentity_t *ent, int newMove );
+		extern float WP_SaberRiposteScale( gentity_t *ent );
+		WP_SaberRiposteMark( pm->gent, newMove );
 		const qboolean windup = (qboolean)( WP_SaberRules() && newMove >= LS_S_TL2BR && newMove <= LS_S_T2B );
 		const qboolean heavyWindup = (qboolean)( windup && pm->ps->heavyAttackPhase == 1
 			&& newMove == LS_S_TL2BR + ( pm->ps->heavyAttackMove - LS_A_TL2BR ) );
@@ -10050,6 +10053,10 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 					pm_saberAnimBoost = (float)playMs / (float)fillMs;
 				}
 			}
+			if ( WP_SaberRules() && ( windup || ( newMove >= LS_A_TL2BR && newMove <= LS_A_T2B ) ) )
+			{//a riposte swing plays quicker
+				pm_saberAnimBoost *= 1.0f / WP_SaberRiposteScale( pm->gent );
+			}
 			PM_SetAnim( pm, parts, anim, setflags, saberMoveData[newMove].blendTime );
 			pm_saberAnimBoost = 1.0f;
 		}
@@ -10058,7 +10065,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		 //slowed to fit, above). A telegraphed heavy attack is held at full draw (the anim stops on its
 		 //last frame) and lasts longest.
 			extern cvar_t *g_saberHeavyWindup;
-			const int minMs = heavyWindup ? g_saberHeavyWindup->integer : WP_SaberWindup( pm->ps->saberAnimLevel );
+			const int minMs = (int)( ( heavyWindup ? g_saberHeavyWindup->integer : WP_SaberWindup( pm->ps->saberAnimLevel ) ) * WP_SaberRiposteScale( pm->gent ) );
 			if ( pm->ps->torsoAnimTimer < minMs )
 			{
 				if ( parts == SETANIM_BOTH && pm->ps->legsAnimTimer == pm->ps->torsoAnimTimer )
@@ -10883,6 +10890,8 @@ void PM_SaberLockBreak( gentity_t *gent, gentity_t *genemy, saberLockResult_t re
 			{
 				TIMER_Set( genemy, "attackDelay", g_saberOpenLong->integer );
 			}
+			extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause, qboolean noCut );
+			WP_SaberFreeOpener( pm->gent, genemy, "lock won", qtrue );
 		}
 		if ( Q_irand( 0, 1 ) )
 		{
@@ -15521,10 +15530,14 @@ void PM_AdjustAttackStates( pmove_t *pm )
 		// LAST frame's buttons (the swap happens after Pmove in ClientThink), so this detects the
 		// attack button's press edge. A new window is only granted past the cooldown;
 		// WP_PerfectParrySuccess resets it.
+		//saber rules: no saber cooldown, every tap restamps (WP_PerfectParryThink charges a miss);
+		//only a stream of bolts keeps the short missile debounce
+		const qboolean tapRules = (qboolean)( WP_SaberRules() && pm->ps->clientNum == 0 );
 		if ( pm->gent && pm->gent->client
 			&& (pm->cmd.buttons&BUTTON_ATTACK)
 			&& !(pm->gent->client->buttons&BUTTON_ATTACK)
-			&& pm->ps->perfectParryDebounce < pm->cmd.serverTime )
+			&& ( pm->ps->perfectParryDebounce < pm->cmd.serverTime
+				|| ( tapRules && ( pm->cmd.serverTime - pm->ps->lastNearbyMissileTime ) >= 300 ) ) )
 		{
 			// Missile fire is much faster-paced than saber swings, so a missed window against
 			// a blaster shouldn't cost anywhere near as long a cooldown as a missed saber parry.
@@ -15533,7 +15546,7 @@ void PM_AdjustAttackStates( pmove_t *pm )
 			extern cvar_t *g_perfectParryCooldownSaber;
 			extern cvar_t *g_perfectParryCooldownMissile;
 			qboolean missileThreat = (qboolean)( ( pm->cmd.serverTime - pm->ps->lastNearbyMissileTime ) < 300 );
-			int cooldown = missileThreat ? g_perfectParryCooldownMissile->integer : g_perfectParryCooldownSaber->integer;
+			int cooldown = missileThreat ? g_perfectParryCooldownMissile->integer : ( tapRules ? 0 : g_perfectParryCooldownSaber->integer );
 			pm->ps->saberBlockStartTime = pm->cmd.serverTime;
 			pm->ps->perfectParryDebounce = pm->cmd.serverTime + cooldown;
 		}

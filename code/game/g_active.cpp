@@ -2077,7 +2077,7 @@ gentity_t *G_KickTrace( gentity_t *ent, vec3_t kickDir, float kickDist, vec3_t k
 						if ( WP_SaberSwingRunTime( hitEnt ) >= 0 )
 						{
 							extern cvar_t *g_saberOpenMedium;
-							WP_SaberSetOpen( hitEnt, g_saberOpenMedium->integer );
+							WP_SaberOpenBy( hitEnt, ent, g_saberOpenMedium->integer, "kick" );
 							//(SetOpen ends the swing and plays the stagger; he stays on his feet)
 							if ( d_saberCombat->integer )
 							{
@@ -2672,6 +2672,16 @@ qboolean G_CheckClampUcmd( gentity_t *ent, usercmd_t *ucmd )
 	 //attack): no attacking or blocking until it passes
 		ucmd->buttons &= ~( BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_SABERBLOCK );
 	}
+
+	if ( WP_SaberRules() && ent->client && WP_SaberOpenTime( ent ) > 0 && !PM_InKnockDown( &ent->client->ps ) )
+	{//JKEnhanced: an Open fighter is held in place (the camera still turns: angles are left alone)
+		ucmd->forwardmove = ucmd->rightmove = 0;
+		if ( ucmd->upmove > 0 )
+		{//no jumping, but a crouch stays
+			ucmd->upmove = 0;
+		}
+	}
+	WP_SaberFreeOpenerThink( ent );
 
 	if ( ent->s.number == 0 && (ucmd->buttons&BUTTON_ATTACK) && !TIMER_Done( ent, "riposteWindow" )
 		&& ent->client->ps.weapon == WP_SABER
@@ -5695,6 +5705,11 @@ extern cvar_t	*g_skippingcin;
 	// perform a pmove
 	Pmove( &pm );
 	pm.gent = 0;
+
+	if ( ent->s.number == 0 && WP_SaberRules() )
+	{//(not in G_CheckClampUcmd: cgame prediction runs that too)
+		WP_PerfectParryThink( ent );
+	}
 
 	ProcessGenericCmd(ent, pm.cmd.generic_cmd);
 

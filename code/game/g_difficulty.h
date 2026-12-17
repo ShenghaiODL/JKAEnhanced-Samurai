@@ -23,6 +23,7 @@ typedef struct difficultyProfile_s
 	float	heavyCooldownScale;		// x on g_heavyAttackCooldown (time between NPC heavy attacks)
 	float	coreCutToPlayer;		// saber rules: share of max health a solid torso/head cut takes off the player (no longer read)
 	float	woundToPlayer;			// saber rules: x on the style's wound share when the player takes a saber wound
+	float	parryWindow;			// saber rules: the player's perfect-parry window in ms (replaces g_perfectParryWindow x parryWindowScale)
 } difficultyProfile_t;
 
 void						G_LoadDifficultyProfiles( void );

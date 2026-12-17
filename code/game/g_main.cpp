@@ -214,6 +214,8 @@ cvar_t	*g_saberBlockThreat;
 cvar_t	*g_saberRules;
 cvar_t	*g_saberOpenShort;
 cvar_t	*g_saberOpenMedium;
+cvar_t	*g_saberRiposteWindow;
+cvar_t	*g_saberRiposteSpeed;
 cvar_t	*g_saberOpenLong;
 cvar_t	*g_saberGuardRegenPause;
 cvar_t	*g_saberHeavyStopCost;
@@ -237,6 +239,11 @@ cvar_t	*g_perfectRiposteTime;
 cvar_t	*g_perfectParryGuardDamage;
 cvar_t	*g_perfectParryStagger;
 cvar_t	*g_perfectParryForceGain;
+cvar_t	*g_perfectParryMax;
+cvar_t	*g_perfectParryLate;
+cvar_t	*g_saberReadMemory;
+cvar_t	*g_saberBlockedCost;
+cvar_t	*g_perfectParryMissCost;
 cvar_t	*g_heavyBlockStagger;
 cvar_t	*g_heavyBlockDamage;
 cvar_t	*g_heavyBlockForceCost;
@@ -812,6 +819,8 @@ void G_InitCvars( void ) {
 	g_saberBlockThreat = gi.cvar( "g_saberBlockThreat", "1", CVAR_ARCHIVE );//1 = the held block pose faces the nearest enemy swing (WASD when nobody's swinging). 0 = WASD only
 	g_saberRules = gi.cvar( "g_saberRules", "1", CVAR_ARCHIVE );//JKEnhanced "a blade in the way" (Saber_System_Concept.md): 1 = a raised guard stops every swing from the front and costs Force; with no guard up a blade that reaches the body cuts. 0 = the old rules
 	g_saberOpenShort = gi.cvar( "g_saberOpenShort", "400", 0 );//ms Open (off balance) after your swing is perfect-parried
+	g_saberRiposteWindow = gi.cvar( "g_saberRiposteWindow", "500", CVAR_ARCHIVE );//saber rules: ms after you open someone that your next swing is a riposte
+	g_saberRiposteSpeed = gi.cvar( "g_saberRiposteSpeed", "0.87", CVAR_ARCHIVE );//saber rules: a riposte swing plays at this fraction of its time (lower = quicker)
 	g_saberOpenMedium = gi.cvar( "g_saberOpenMedium", "800", 0 );//ms Open after your heavy attack or kata is perfect-parried
 	g_saberOpenLong = gi.cvar( "g_saberOpenLong", "1500", 0 );//ms Open when a guard runs out of Force
 	g_saberGuardRegenPause = gi.cvar( "g_saberGuardRegenPause", "1000", 0 );//ms Force regen pauses after a guard stops a saber swing (holding guard never pauses it)
@@ -832,6 +841,11 @@ void G_InitCvars( void ) {
 	g_perfectRiposteTime = gi.cvar( "g_perfectRiposteTime", "600", CVAR_ARCHIVE );//ms after a perfect parry: the next swing comes out at once and is a riposte
 	g_perfectParryGuardDamage = gi.cvar( "g_perfectParryGuardDamage", "40", CVAR_ARCHIVE );//guard (composure) taken from the attacker by a perfect parry
 	g_perfectParryStagger = gi.cvar( "g_perfectParryStagger", "300", CVAR_ARCHIVE );//extra ms the parried attacker can't act
+	g_perfectParryMax = gi.cvar( "g_perfectParryMax", "500", CVAR_ARCHIVE );//saber rules: the longest perfect-parry window in ms, after every modifier
+	g_perfectParryLate = gi.cvar( "g_perfectParryLate", "60", CVAR_ARCHIVE );//saber rules: a tap this many ms after a plain stop still upgrades it to a perfect parry
+	g_saberReadMemory = gi.cvar( "g_saberReadMemory", "1500", 0 );//saber rules: ms a master remembers which side your last swing came from
+	g_saberBlockedCost = gi.cvar( "g_saberBlockedCost", "5", 0 );//saber rules: Force the attacker pays when a raised guard stops their swing
+	g_perfectParryMissCost = gi.cvar( "g_perfectParryMissCost", "5", CVAR_ARCHIVE );//saber rules: Force a tap costs when it parries nothing
 	g_perfectParryForceGain = gi.cvar( "g_perfectParryForceGain", "5", CVAR_ARCHIVE );//Force gained on a perfect parry (on top of the refund; doubled vs heavy attacks)
 	g_heavyBlockStagger = gi.cvar( "g_heavyBlockStagger", "900", CVAR_ARCHIVE );//ms a mistimed block of a heavy attack leaves the defender unable to block or attack
 	g_heavyBlockDamage = gi.cvar( "g_heavyBlockDamage", "0.75", CVAR_ARCHIVE );//damage x through a mistimed block of a heavy attack
