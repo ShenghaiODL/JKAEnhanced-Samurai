@@ -5913,8 +5913,9 @@ static void G_RiposteOutOfBlock( gentity_t *ent, usercmd_t *ucmd )
 	}
 	if ( !s_drop )
 	{
-		if ( !(ucmd->buttons&BUTTON_ATTACK) || (ent->client->buttons&BUTTON_ATTACK) || TIMER_Done( ent, "riposteFrom" ) )
-		{
+		if ( !(ucmd->buttons&BUTTON_ATTACK) || (ent->client->buttons&BUTTON_ATTACK) || TIMER_Done( ent, "riposteFrom" )
+			|| level.time < WP_SaberRiposteFreeAt( ent ) - 100 )
+		{//(a click too early to be held for the riposte stays a parry tap, and the guard stays up)
 			return;
 		}
 		s_drop = qtrue;
@@ -5930,8 +5931,8 @@ static void G_RiposteOutOfBlock( gentity_t *ent, usercmd_t *ucmd )
 	else
 	{//the drop lasts for the riposte swing (or 500 ms if it never starts)
 		if ( ( PM_SaberInStart( ps->saberMove ) || PM_SaberInAttack( ps->saberMove ) || PM_SaberInTransition( ps->saberMove ) )
-			&& !TIMER_Done( ent, "riposteSwing" ) )
-		{//the riposte itself is under way (not the tail of an older swing)
+			&& ( s_swung || !TIMER_Done( ent, "riposteSwing" ) ) )
+		{//the riposte itself is under way (not the tail of an older swing), or a swing it chained into
 			s_swung = qtrue;
 		}
 		else if ( s_swung || level.time < s_dropTime || level.time - s_dropTime > 500 )

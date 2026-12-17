@@ -1081,6 +1081,10 @@ void InitGame(  const char *mapname, const char *spawntarget, int checkSum, cons
 		extern void WP_ForceTallyReset( void );
 		WP_ForceTallyReset();
 	}
+	{//JKEnhanced saber rules: riposte bookkeeping isn't saved, so it starts clean on every level and load
+		extern void WP_SaberRiposteReset( void );
+		WP_SaberRiposteReset();
+	}
 	//Set up NPC init data
 	NPC_InitGame();
 

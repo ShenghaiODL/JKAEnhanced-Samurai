@@ -2131,6 +2131,14 @@ static gentity_t *WP_SaberRiposteVictim( gentity_t *opener )
 	return ( victim && victim->inuse && victim->client && victim->health > 0 ) ? victim : NULL;
 }
 
+//level start or load: the riposte arrays aren't saved, so clear them (a stale freeAt would read as in time)
+void WP_SaberRiposteReset( void )
+{
+	memset( s_ripVictim, 0, sizeof( s_ripVictim ) );
+	memset( s_ripFreeAt, 0, sizeof( s_ripFreeAt ) );
+	memset( s_ripHeldTo, 0, sizeof( s_ripHeldTo ) );
+}
+
 //when this opener could act again after opening someone (0 = no riposte pending)
 int WP_SaberRiposteFreeAt( gentity_t *opener )
 {
@@ -2268,10 +2276,31 @@ void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause
 	}
 }
 
+//each frame: a riposte that ended some other way (pain, knockdown, death, the mark ran out) lets its target go
+static void WP_SaberRiposteHoldThink( gentity_t *ent )
+{
+	if ( !s_ripHeldTo[ent->s.number] )
+	{
+		return;
+	}
+	playerState_t *ps = &ent->client->ps;
+	const int m = ps->saberMove;
+	if ( ent->health <= 0 || PM_InKnockDown( ps ) || TIMER_Done( ent, "riposteSwing" )
+		|| !( PM_SaberInStart( m ) || PM_SaberInAttack( m ) || PM_SaberInTransition( m ) ) )
+	{
+		WP_SaberRiposteRelease( ent );
+	}
+}
+
 //each frame: an opener caught in a live strike is freed once it turns into a bounce, knockaway, parry or return
 void WP_SaberFreeOpenerThink( gentity_t *ent )
 {
-	if ( !WP_SaberRules() || !ent || !ent->client || TIMER_Done( ent, "freeOpener" ) )
+	if ( !WP_SaberRules() || !ent || !ent->client )
+	{
+		return;
+	}
+	WP_SaberRiposteHoldThink( ent );
+	if ( TIMER_Done( ent, "freeOpener" ) )
 	{
 		return;
 	}
@@ -4621,7 +4650,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float bladeDamage, int baseDFlags,
 						{//JKEnhanced: the riposte after a perfect parry gets through once (no damage bonus)
 							TIMER_Remove( ent, "perfectRiposte" );
 						}
-						if ( WP_SaberRules() && saberFighter && hitLoc[i] != HL_NONE )
+						if ( WP_SaberRules() && saberFighter && cut != CUT_NONE && hitLoc[i] != HL_NONE )
 						{//saber rules: what comes off is where the cut was judged, not the first spot the blade touched
 						 //this frame (centre chest or back has no part to cut, so nothing comes off there)
 							hitDismemberLoc[i] = hitLoc[i];
