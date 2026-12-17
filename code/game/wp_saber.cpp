@@ -2150,7 +2150,7 @@ extern cvar_t *g_saberRiposteSpeed;
 extern cvar_t *g_saberRiposteKillWindow;
 
 //who each opener last opened, and when they could act again. A riposte that starts within
-//g_saberRiposteKillWindow of that keeps the fighter Open until the swing is done. Statics: no save change.
+//the opener style's riposteWindow (WP_SaberStyleRiposteWindow) of that keeps the fighter Open until the swing is done. Statics: no save change.
 static int s_ripVictim[MAX_GENTITIES];	//victim's number + 1 (0 = none)
 static int s_ripFreeAt[MAX_GENTITIES];	//when the opener could act again
 static int s_ripHeldTo[MAX_GENTITIES];	//when the Open the riposte holds ends (0 = not holding)
@@ -2189,7 +2189,7 @@ static void WP_SaberRiposteHold( gentity_t *opener )
 	const char *oName = opener->NPC_type ? opener->NPC_type : "player";
 	const char *vName = victim->NPC_type ? victim->NPC_type : "player";
 	const int late = Q_max( 0, level.time - s_ripFreeAt[n] );
-	const int window = g_saberRiposteKillWindow ? g_saberRiposteKillWindow->integer : 100;
+	const int window = WP_SaberStyleRiposteWindow( opener->client->ps.saberAnimLevel );	//(Dual: wider)
 	if ( late > window )
 	{//too slow: they get only the Open they already had
 		if ( d_saberCombat->integer )
@@ -2361,6 +2361,17 @@ opener may be NULL (a plain Open).
 */
 void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause )
 {
+	if ( victim && victim->client && ms > 0 )
+	{//how long a style stays Open (saberanims.cfg openMult); not in SetOpen, so a riposte's hold isn't cut short
+		const int base = ms;
+		ms = (int)( ms * WP_SaberStyleOpenMult( victim->client->ps.saberAnimLevel ) + 0.5f );
+		if ( d_saberCombat->integer && ms != base )
+		{
+			gi.Printf( "[%d] %s Open %d ms (%s; style x%.2f of %d)\n", level.time,
+				victim->NPC_type ? victim->NPC_type : "player", ms, cause ? cause : "?",
+				WP_SaberStyleOpenMult( victim->client->ps.saberAnimLevel ), base );
+		}
+	}
 	WP_SaberSetOpen( victim, ms );
 	if ( opener && victim && victim->client && victim->health > 0 && ms > 0 )
 	{
@@ -2771,7 +2782,8 @@ A raised Guard stops an in-hand swing. Returns qtrue if the swing glanced off (d
 - A perfect parry (the player's timed tap) is free and
   leaves the attacker Open: short, or medium if the swing was a heavy attack or kata.
 - Anything else costs the blocker Force once per swing: the attacker's style stopCost
-  (g_saberHeavyStopCost for a heavy), x0.85 / x0.7 at Saber Defense 2 / 3.
+  (g_saberHeavyStopCost for a heavy), times the blocker's style ownStopMult, x0.85 / x0.7 at
+  Saber Defense 2 / 3 (WP_SaberStopCost).
 */
 qboolean WP_SaberParry( gentity_t *victim, gentity_t *attacker, int saberNum, int bladeNum );
 qboolean WP_InPerfectParryWindowVs( const gentity_t *self, const gentity_t *attacker, qboolean missile );
@@ -2861,6 +2873,26 @@ qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const c
 	return qtrue;
 }
 
+//Force a guard pays to stop one of the attacker's swings: the attacker's style stopCost (a heavy:
+//g_saberHeavyStopCost), times the defender's style ownStopMult, less for Saber Defense 2-3
+static int WP_SaberStopCost( gentity_t *defender, gentity_t *attacker, qboolean heavy )
+{
+	const playerState_t *dps = &defender->client->ps;
+	int cost = heavy ? ( g_saberHeavyStopCost ? g_saberHeavyStopCost->integer : 50 )
+		: WP_SaberStyleSheet( attacker->client->ps.saberAnimLevel )->stopCost;
+	cost = (int)( cost * WP_SaberStyleOwnStopMult( dps->saberAnimLevel ) + 0.5f );
+	const int defLevel = dps->forcePowerLevel[FP_SABER_DEFENSE];
+	if ( defLevel >= FORCE_LEVEL_3 )
+	{
+		cost = cost * 7 / 10;
+	}
+	else if ( defLevel >= FORCE_LEVEL_2 )
+	{
+		cost = cost * 85 / 100;
+	}
+	return Q_max( 1, cost );
+}
+
 static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int saberNum, int bladeNum, qboolean heavy, int attackPower )
 {
 	static int	s_stopBy[MAX_GENTITIES];
@@ -2946,19 +2978,8 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 	s_stopsTaken[d] = ( level.time < s_stopsTime[d] || level.time - s_stopsTime[d] > 3000 ) ? 1 : s_stopsTaken[d] + 1;
 	s_stopsTime[d] = level.time;
 
-	int cost = heavy ? ( g_saberHeavyStopCost ? g_saberHeavyStopCost->integer : 50 )
-		: WP_SaberStyleSheet( aps->saberAnimLevel )->stopCost;
-	const int defLevel = dps->forcePowerLevel[FP_SABER_DEFENSE];
-	if ( defLevel >= FORCE_LEVEL_3 )
-	{
-		cost = cost * 7 / 10;
-	}
-	else if ( defLevel >= FORCE_LEVEL_2 )
-	{
-		cost = cost * 85 / 100;
-	}
 	const int forceBefore = dps->forcePower;
-	WP_SaberGuardPay( defender, attacker, Q_max( 1, cost ) );
+	WP_SaberGuardPay( defender, attacker, WP_SaberStopCost( defender, attacker, heavy ) );
 	if ( defender->s.number == 0 )
 	{//remember it: a tap just after still upgrades it (WP_PerfectParryThink)
 		s_lateStop.attacker = attacker->s.number + 1;
