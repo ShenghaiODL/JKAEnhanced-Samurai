@@ -9515,8 +9515,8 @@ static int PM_BlockThreatAnim( void )
 	{
 		return BOTH_P6_S6_T_ + pose;
 	}
-	if ( pm->ps->SaberStaff() )
-	{
+	if ( pm->ps->SaberStaff() && ( pm->ps->saber[0].blade[1].active || !WP_SaberRules() ) )
+	{//(saber rules: a staff with one blade lit guards like Medium)
 		return BOTH_P7_S7_T_ + pose;
 	}
 	return BOTH_P1_S1_T_ + pose;
@@ -9547,6 +9547,27 @@ static saberMoveName_t PM_NPCPhraseAttack( void )
 		return (saberMoveName_t)want;
 	}
 	return LS_NONE;
+}
+
+static int s_pmStyleLogMoves = 0;	//JKEnhanced: saber moves left to log after the player's style changed (g_debugBlock)
+
+//JKEnhanced: relight sabers that are all off (a swing or block after a putaway, e.g. from a grip).
+//Stock lit every saber but never put the off-hand model back, so a second saber came on unseen and the
+//style flipped to Dual. Now: a player who turned saber 2 off keeps one saber; otherwise both come back, drawn.
+static void PM_SaberRelight( void )
+{
+	extern qboolean g_playerSaber2Off;
+	if ( pm->ps->dualSabers && pm->ps->clientNum == 0 && g_playerSaber2Off )
+	{
+		pm->ps->saber[0].Activate();
+		return;
+	}
+	pm->ps->SaberActivate();
+	if ( pm->ps->dualSabers && pm->gent && pm->gent->weaponModel[1] == -1 )
+	{
+		G_RemoveHolsterModels( pm->gent );
+		WP_SaberAddG2SaberModels( pm->gent, qtrue );
+	}
 }
 
 void PM_SetSaberMove(saberMoveName_t newMove)
@@ -9595,7 +9616,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 			manualBlocking = qtrue;
 			if ( !pm->ps->SaberActive() )
 			{//turn on all blades and sabers if none are currently on
-				pm->ps->SaberActivate();
+				PM_SaberRelight();
 			}
 			if ( pm->ps->saber[0].type == SABER_CLAW )
 			{
@@ -9631,8 +9652,9 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 					// No directional input — hold the style's idle stance
 					if ( pm->ps->dualSabers && pm->ps->saber[1].Active() )
 						anim = BOTH_SABERDUAL_STANCE;
-					else if ( pm->ps->SaberStaff() )
+					else if ( pm->ps->SaberStaff() && pm->ps->saber[0].blade[1].active )
 						anim = BOTH_SABERSTAFF_STANCE;
+					//(a staff with one blade lit falls through to its style's stance: Medium)
 					else
 						anim = PM_ReadyPoseForSaberAnimLevel();
 				}
@@ -9692,7 +9714,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		{
 			anim = BOTH_SABERDUAL_STANCE;
 		}
-		else if ( (pm->ps->SaberStaff() && (!pm->ps->saber[0].singleBladeStyle||pm->ps->saber[0].blade[1].active))//saber staff with more than first blade active
+		else if ( (pm->ps->SaberStaff() && ((!pm->ps->saber[0].singleBladeStyle && !WP_SaberRules())||pm->ps->saber[0].blade[1].active))//saber staff with more than first blade active (saber rules: one blade lit plays Medium, so it stands like Medium too)
 			|| pm->ps->saber[0].type == SABER_ARC )
 		{
 			anim = BOTH_SABERSTAFF_STANCE;
@@ -10010,6 +10032,15 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 	}
 	if (anim!=-1)
 	{
+		if ( s_pmStyleLogMoves > 0 && pm->ps->clientNum == 0 )
+		{//(finds the Dual-to-Medium mix-up: the anim each move picks just after a style change)
+			extern cvar_t *g_debugBlock;
+			s_pmStyleLogMoves--;
+			if ( g_debugBlock && g_debugBlock->integer )
+			{
+				Com_Printf( "style %d: move %s plays %s\n", pm->ps->saberAnimLevel, saberMoveData[newMove].name, animTable[anim].name );
+			}
+		}
 		extern void WP_SaberRiposteMark( gentity_t *ent, int newMove );
 		extern float WP_SaberRiposteScale( gentity_t *ent );
 		WP_SaberRiposteMark( pm->gent, newMove );
@@ -10017,14 +10048,14 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		const qboolean heavyWindup = (qboolean)( windup && pm->ps->heavyAttackPhase == 1
 			&& newMove == LS_S_TL2BR + ( pm->ps->heavyAttackMove - LS_A_TL2BR ) );
 		{//JKEnhanced saber rules: a transition between two swings that runs long (the behind-the-back
-		 //spins are 650-700 ms with the blade nowhere useful) is played faster, to fit g_saberTransitionCap.
+		 //spins are 650-700 ms with the blade nowhere useful) is played faster, to fit the style's
+		 //transitionMax (saberanims.cfg; most styles g_saberTransitionCap, Dual 500).
 		 //A long wind-up (Strong: up to 860 ms) the same, to fit the style's windupMax (saberanims.cfg)
-			extern cvar_t	*g_saberTransitionCap;
 			extern float	pm_saberAnimBoost;
 			extern int		PM_AnimLength( int index, animNumber_t anim );
 			extern qboolean ValidAnimFileIndex( int index );
 			const qboolean transition = (qboolean)( WP_SaberRules() && PM_SaberInTransition( newMove ) );
-			const int capMs = transition ? g_saberTransitionCap->integer
+			const int capMs = transition ? WP_SaberStyleTransitionMax( pm->ps->saberAnimLevel )
 				: ( ( windup && !heavyWindup ) ? WP_SaberWindupMax( pm->ps->saberAnimLevel ) : 0 );
 			if ( capMs > 0 && pm->gent && pm->gent->client )
 			{
@@ -12740,6 +12771,45 @@ void PM_WeaponLightsaber(void)
 	{//if overrid the player's saberAnimLevel, let the cgame know
 		cg.saberAnimLevelPending = pm->ps->saberAnimLevel;
 	}
+	if ( pm->ps->clientNum == 0 && pm->ps->dualSabers )
+	{//JKEnhanced (g_debugBlock): log the frame saber 2 lights, and whether a saber model is in the off hand
+		static qboolean s_saber2Lit = qfalse;
+		const qboolean lit = (qboolean)pm->ps->saber[1].Active();
+		if ( lit )
+		{//(lit by any path - weapon switch, special move, taunt: the one-saber choice is over)
+			extern qboolean g_playerSaber2Off;
+			g_playerSaber2Off = qfalse;
+		}
+		if ( lit && !s_saber2Lit )
+		{
+			extern cvar_t *g_debugBlock;
+			if ( g_debugBlock && g_debugBlock->integer )
+			{
+				Com_Printf( "saber 2 lit: move %s, torso %s, off-hand model %s\n", saberMoveData[pm->ps->saberMove].name,
+					animTable[pm->ps->torsoAnim].name, ( pm->gent && pm->gent->weaponModel[1] >= 0 ) ? "yes" : "NONE" );
+			}
+		}
+		s_saber2Lit = lit;
+	}
+	if ( pm->ps->clientNum == 0 )
+	{//JKEnhanced: log the player's style changes (g_debugBlock), and the next 3 moves' anims
+		static int s_loggedStyle = -1;
+		if ( pm->ps->saberAnimLevel != s_loggedStyle )
+		{
+			extern cvar_t *g_debugBlock;
+			if ( s_loggedStyle != -1 && g_debugBlock && g_debugBlock->integer )
+			{
+				Com_Printf( "style: %d -> %d (saber 2 %s, blade 2 %s) torso %s, legs %s, move %s\n",
+					s_loggedStyle, pm->ps->saberAnimLevel,
+					!pm->ps->dualSabers ? "none" : ( pm->ps->saber[1].Active() ? "lit" : "off" ),
+					pm->ps->saber[0].numBlades < 2 ? "none" : ( pm->ps->saber[0].blade[1].active ? "lit" : "off" ),
+					animTable[pm->ps->torsoAnim].name, animTable[pm->ps->legsAnim].name,
+					saberMoveData[pm->ps->saberMove].name );
+				s_pmStyleLogMoves = 3;
+			}
+			s_loggedStyle = pm->ps->saberAnimLevel;
+		}
+	}
 	/*
 	if ( PM_InForceGetUp( pm->ps ) )
 	{//if mostly up, can start attack
@@ -13541,7 +13611,7 @@ void PM_WeaponLightsaber(void)
 
 			if ( !pm->ps->SaberActive() )
 			{//turn on the saber if it's not on
-				pm->ps->SaberActivate();
+				PM_SaberRelight();
 			}
 
 			PM_SetSaberMove( (saberMoveName_t)newmove );

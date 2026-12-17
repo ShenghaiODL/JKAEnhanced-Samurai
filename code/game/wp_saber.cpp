@@ -1873,12 +1873,13 @@ qboolean WP_SaberRules( void )
 static const saberStyleSheet_t s_defaultStyleSheet[SS_NUM_SABER_STYLES] =
 {
 	//	stop	arc		guard	Open pose		Neutral			windup	recover	weight	phrases
-	//	then: wound, windupMax, strikeSpeed, ownStopMult, openMult, riposteWindow (Part 3 style table)
+	//	then: wound, windupMax, strikeSpeed, ownStopMult, openMult, riposteWindow (Part 3 style table),
+	//	readRepeats, transitionMax (left out = 0: 2 repeats, g_saberTransitionCap)
 	{	20,		200,	-1,		-1,				BOTH_STAND1,	300,	500,	2,		0, { 0 }, { { 0 } },	// SS_NONE
 		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
 	{	12,		220,	-1,		BOTH_H1_S1_TR,	BOTH_STAND1,	200,	350,	1,		4, { 4, 3, 4, 3 },	// SS_FAST: long, light strings
 		{ PH( L2R, R2L, L2R, T2B ), PH( TR2BL, BL2TR, R2L, T2B ), PH( BR2TL, TL2BR, R2L, L2R ), PH( T2B, R2L, L2R, T2B ) },
-		0.20f,	300,	1.0f,	1.2f,	0.75f,	0 },
+		0.20f,	300,	1.15f,	1.2f,	0.75f,	0,		3 },
 	{	20,		200,	-1,		BOTH_H1_S1_T_,	BOTH_STAND1,	300,	500,	2,		4, { 3, 2, 3, 2 },	// SS_MEDIUM
 		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ), PH( TR2BL, BL2TR, T2B, T2B ), PH( BR2TL, TL2BR, T2B, T2B ) },
 		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
@@ -1890,13 +1891,13 @@ static const saberStyleSheet_t s_defaultStyleSheet[SS_NUM_SABER_STYLES] =
 		0.55f,	600,	1.0f,	0.7f,	1.5f,	0 },
 	{	24,		180,	-1,		BOTH_H1_S1_TL,	BOTH_STAND1,	200,	450,	2,		3, { 3, 2, 4 },		// SS_TAVION
 		{ PH( TL2BR, R2L, TL2BR, T2B ), PH( R2L, T2B, T2B, T2B ), PH( TR2BL, BL2TR, R2L, T2B ) },
-		0.40f,	300,	1.0f,	1.1f,	1.0f,	0 },
+		0.40f,	300,	1.1f,	1.1f,	1.0f,	0,		3 },
 	{	20,		200,	-1,		BOTH_H1_S1_T_,	BOTH_STAND1,	300,	500,	2,		2, { 3, 2 },		// SS_KATARN: Medium's numbers
 		{ PH( TL2BR, R2L, T2B, T2B ), PH( L2R, R2L, T2B, T2B ) },
 		0.35f,	400,	1.0f,	1.0f,	1.0f,	0 },
 	{	16,		260,	-1,		BOTH_H6_S6_T_,	BOTH_STAND1,	200,	450,	2,		3, { 4, 3, 3 },		// SS_DUAL: many light hits, follows a riposte up best
 		{ PH( L2R, R2L, L2R, R2L ), PH( TL2BR, TR2BL, T2B, T2B ), PH( BR2TL, BL2TR, R2L, T2B ) },
-		0.25f,	300,	1.0f,	1.2f,	0.9f,	150 },
+		0.25f,	300,	1.0f,	1.2f,	0.9f,	150,	3,		500 },
 	{	18,		280,	-1,		BOTH_H7_S7_T_,	BOTH_STAND1,	300,	500,	2,		3, { 3, 4, 2 },		// SS_STAFF
 		{ PH( R2L, L2R, T2B, T2B ), PH( TL2BR, BR2TL, TR2BL, BL2TR ), PH( T2B, R2L, T2B, T2B ) },
 		0.35f,	400,	1.0f,	1.0f,	1.3f,	0 },
@@ -1951,6 +1952,21 @@ int WP_SaberStyleRiposteWindow( int saberAnimLevel )
 	return w > 0 ? w : ( g_saberRiposteKillWindow ? g_saberRiposteKillWindow->integer : 100 );
 }
 
+//blocked swings in a row from one start position before a master reads it
+int WP_SaberStyleReadRepeats( int saberAnimLevel )
+{
+	const int n = WP_SaberStyleSheet( saberAnimLevel )->readRepeats;
+	return n > 1 ? n : 2;
+}
+
+//ms a transition between swings may last in this style (0 = no cap)
+int WP_SaberStyleTransitionMax( int saberAnimLevel )
+{
+	extern cvar_t *g_saberTransitionCap;
+	const int t = WP_SaberStyleSheet( saberAnimLevel )->transitionMax;
+	return t > 0 ? t : ( g_saberTransitionCap ? g_saberTransitionCap->integer : 0 );
+}
+
 static void WP_ParseSaberStyleBlock( const char **p, saberStyleSheet_t *sheet )
 {
 	qboolean ownPhrases = qfalse;
@@ -1973,6 +1989,8 @@ static void WP_ParseSaberStyleBlock( const char **p, saberStyleSheet_t *sheet )
 		else if ( !Q_stricmp( token, "windupMin" ) || !Q_stricmp( token, "windup" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windupMin = n; }//("windup" = the old name)
 		else if ( !Q_stricmp( token, "windupMax" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windupMax = n; }
 		else if ( !Q_stricmp( token, "riposteWindow" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->riposteWindow = n; }
+		else if ( !Q_stricmp( token, "readRepeats" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->readRepeats = n; }
+		else if ( !Q_stricmp( token, "transitionMax" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->transitionMax = n; }
 		else if ( !Q_stricmp( token, "strikeSpeed" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->strikeSpeed = f; }
 		else if ( !Q_stricmp( token, "ownStopMult" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->ownStopMult = f; }
 		else if ( !Q_stricmp( token, "openMult" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->openMult = f; }
@@ -2154,6 +2172,8 @@ extern cvar_t *g_saberRiposteKillWindow;
 static int s_ripVictim[MAX_GENTITIES];	//victim's number + 1 (0 = none)
 static int s_ripFreeAt[MAX_GENTITIES];	//when the opener could act again
 static int s_ripHeldTo[MAX_GENTITIES];	//when the Open the riposte holds ends (0 = not holding)
+static float s_ripClosest[MAX_GENTITIES];	//closest a lit blade came to the target's middle during the held swing (log)
+static int s_ripClosestBlade[MAX_GENTITIES];	//which blade that was: saber * 10 + blade (log)
 
 static gentity_t *WP_SaberRiposteVictim( gentity_t *opener )
 {
@@ -2205,6 +2225,8 @@ static void WP_SaberRiposteHold( gentity_t *opener )
 	}
 	WP_SaberSetOpen( victim, hold );	//(re-plays the Open pose with the longer time)
 	s_ripHeldTo[n] = TIMER_Get( victim, "parryStaggered" );
+	s_ripClosest[n] = 99999.0f;
+	s_ripClosestBlade[n] = -1;
 	if ( d_saberCombat->integer )
 	{
 		gi.Printf( "[%d] riposte in time (%d ms after %s could act): %s held Open until the swing ends\n", level.time, late, oName, vName );
@@ -2241,8 +2263,11 @@ static void WP_SaberRiposteRelease( gentity_t *opener )
 		ps->torsoAnimTimer = 0;
 	}
 	if ( d_saberCombat->integer )
-	{
-		gi.Printf( "[%d] riposte over: %s guards again\n", level.time, victim->NPC_type ? victim->NPC_type : "player" );
+	{//(missed: how far apart, and how close the nearest blade got to their middle)
+		gi.Printf( "[%d] riposte over: %s guards again (missed: %.0f apart, closest blade %d.%d came %.1f from the middle)\n",
+			level.time, victim->NPC_type ? victim->NPC_type : "player",
+			Distance( opener->currentOrigin, victim->currentOrigin ),
+			s_ripClosestBlade[n] / 10 + 1, s_ripClosestBlade[n] % 10 + 1, s_ripClosest[n] );
 	}
 }
 
@@ -2316,6 +2341,35 @@ static void WP_SaberRiposteHoldThink( gentity_t *ent )
 	}
 	playerState_t *ps = &ent->client->ps;
 	const int m = ps->saberMove;
+	if ( d_saberCombat->integer )
+	{//(log) track how close the riposte's blades come to the target
+		gentity_t *victim = WP_SaberRiposteVictim( ent );
+		if ( victim )
+		{
+			const int sabers = ps->dualSabers ? 2 : 1;
+			for ( int s = 0; s < sabers; s++ )
+			{
+				for ( int b = 0; b < ps->saber[s].numBlades; b++ )
+				{
+					if ( !ps->saber[s].blade[b].active )
+					{
+						continue;
+					}
+					vec3_t toMid, nearest;
+					VectorSubtract( victim->currentOrigin, ps->saber[s].blade[b].muzzlePoint, toMid );
+					const float along = Com_Clamp( 0.0f, ps->saber[s].blade[b].length,
+						DotProduct( ps->saber[s].blade[b].muzzleDir, toMid ) );
+					VectorMA( ps->saber[s].blade[b].muzzlePoint, along, ps->saber[s].blade[b].muzzleDir, nearest );
+					const float d = Distance( nearest, victim->currentOrigin );
+					if ( d < s_ripClosest[ent->s.number] )
+					{
+						s_ripClosest[ent->s.number] = d;
+						s_ripClosestBlade[ent->s.number] = s * 10 + b;
+					}
+				}
+			}
+		}
+	}
 	if ( ent->health <= 0 || PM_InKnockDown( ps ) || TIMER_Done( ent, "riposteSwing" )
 		|| !( PM_SaberInStart( m ) || PM_SaberInAttack( m ) || PM_SaberInTransition( m ) ) )
 	{
@@ -2809,6 +2863,8 @@ static int	s_side[MAX_GENTITIES];		//WP_SaberSwingSide of that swing
 static int	s_sideMove[MAX_GENTITIES];
 static int	s_sideTime[MAX_GENTITIES];
 static int	s_sideSwing[MAX_GENTITIES];	//that attacker's swing id
+static int	s_sideCount[MAX_GENTITIES];	//blocked swings in a row from that side (same attacker, same style)
+static int	s_sideStyle[MAX_GENTITIES];	//the attacker's style for those swings (changing style wipes the read)
 extern cvar_t	*g_saberReadMemory;
 extern cvar_t	*g_saberBlockedCost;
 
@@ -2848,9 +2904,10 @@ const char *WP_SaberSwingSideName( int side )
 /*
 WP_SaberRepeatedSide
 
-True if this attacker's swing starts from the same position (quadrant) as the last swing this defender took from
-them, within g_saberReadMemory ms. A different attacker in between breaks it. Only an earlier
-swing counts: later frames of the same swing never do.
+True if this attacker's swing starts from the same position (quadrant) as the last swings this defender took from
+them, within g_saberReadMemory ms, and makes the attacker style's readRepeats in a row (Fast, Tavion,
+Dual: 3; others 2). A different attacker or a style change in between breaks it. Only earlier
+swings count: later frames of the same swing never do.
 */
 qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName )
 {
@@ -2863,7 +2920,9 @@ qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const c
 	const int memory = g_saberReadMemory ? g_saberReadMemory->integer : 1500;
 	if ( side == 0 || s_sideBy[d] != attacker->s.number + 1 || s_side[d] != side
 		|| s_sideSwing[d] == s_swingId[attacker->s.number]
-		|| level.time < s_sideTime[d] || level.time - s_sideTime[d] > memory )
+		|| level.time < s_sideTime[d] || level.time - s_sideTime[d] > memory
+		|| s_sideStyle[d] != attacker->client->ps.saberAnimLevel
+		|| s_sideCount[d] + 1 < WP_SaberStyleReadRepeats( attacker->client->ps.saberAnimLevel ) )
 	{
 		return qfalse;
 	}
@@ -2951,9 +3010,21 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 		const int swingNow = s_swingId[attacker->s.number];
 		if ( s_sideBy[d] != attacker->s.number + 1 || s_sideSwing[d] != swingNow )
 		{
+			const int sideNow = WP_SaberSwingSide( aps->saberMove );
+			const int memory = g_saberReadMemory ? g_saberReadMemory->integer : 1500;
+			const qboolean sameFoe = (qboolean)( s_sideBy[d] == attacker->s.number + 1
+				&& level.time >= s_sideTime[d] && level.time - s_sideTime[d] <= memory );
+			if ( sameFoe && s_sideStyle[d] != aps->saberAnimLevel && s_sideCount[d] > 0 && d_saberCombat->integer )
+			{
+				gi.Printf( "[%d] read reset: %s changed style\n", level.time,
+					attacker->s.number ? ( attacker->NPC_type ? attacker->NPC_type : "?" ) : "player" );
+			}
+			s_sideCount[d] = ( sameFoe && s_sideStyle[d] == aps->saberAnimLevel && sideNow != 0 && s_side[d] == sideNow )
+				? s_sideCount[d] + 1 : 1;
+			s_sideStyle[d] = aps->saberAnimLevel;
 			s_sideBy[d] = attacker->s.number + 1;
 			s_sideSwing[d] = swingNow;
-			s_side[d] = WP_SaberSwingSide( aps->saberMove );
+			s_side[d] = sideNow;
 			s_sideMove[d] = ( aps->saberMove >= 0 && aps->saberMove < LS_MOVE_MAX ) ? aps->saberMove : 0;
 			s_sideTime[d] = level.time;
 		}

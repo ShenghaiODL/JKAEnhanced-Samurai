@@ -240,6 +240,8 @@ typedef struct saberStyleSheet_s
 	float	ownStopMult;	// times the Force this style pays for each of its own guard stops (0 = 1)
 	float	openMult;		// times how long this style stays Open when someone breaks it (0 = 1)
 	int		riposteWindow;	// ms after you can act that a riposte still holds them Open (0 = g_saberRiposteKillWindow)
+	int		readRepeats;	// blocked swings in a row from one start position before a master reads it (0 = 2)
+	int		transitionMax;	// ms a transition between swings may last; longer ones play faster (0 = g_saberTransitionCap)
 } saberStyleSheet_t;
 extern qboolean WP_SaberRules( void );
 extern void WP_LoadSaberStyleSheet( void );						// ext_data/saberanims.cfg
@@ -250,6 +252,8 @@ extern float WP_SaberStyleStrikeSpeed( int saberAnimLevel );
 extern float WP_SaberStyleOwnStopMult( int saberAnimLevel );
 extern float WP_SaberStyleOpenMult( int saberAnimLevel );
 extern int WP_SaberStyleRiposteWindow( int saberAnimLevel );
+extern int WP_SaberStyleReadRepeats( int saberAnimLevel );
+extern int WP_SaberStyleTransitionMax( int saberAnimLevel );
 extern qboolean WP_SaberGuardUp( gentity_t *ent );				// Guard raised and able to stop a swing
 extern int WP_SaberOpenTime( gentity_t *ent );					// ms of Open (off balance) left, 0 = not Open
 extern void WP_SaberSetOpen( gentity_t *ent, int ms );
