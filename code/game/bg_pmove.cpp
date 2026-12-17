@@ -12654,6 +12654,15 @@ void PM_WeaponLightsaber(void)
 		pm->ps->saberAnimLevel = pm->ps->saber[0].singleBladeStyle;//SS_STRONG;
 		animLevelOverridden = qtrue;
 	}
+	else if ( WP_SaberRules()
+		&& !pm->ps->dualSabers
+		&& pm->ps->saber[0].numBlades > 1
+		&& pm->ps->saber[0].blade[0].active
+		&& !pm->ps->saber[0].blade[1].active )
+	{//JKEnhanced saber rules: a staff with one blade lit and no single-blade style of its own plays Medium
+		pm->ps->saberAnimLevel = SS_MEDIUM;
+		animLevelOverridden = qtrue;
+	}
 	else if ( pm->gent
 		&& cg.saberAnimLevelPending != pm->ps->saberAnimLevel
 		&& WP_SaberStyleValidForSaber( pm->gent, cg.saberAnimLevelPending ) )
@@ -12707,8 +12716,8 @@ void PM_WeaponLightsaber(void)
 			animLevelOverridden = qtrue;
 		}
 		else if ( pm->ps->saber[0].Active() )
-		{//with only one saber on, use fast style
-			pm->ps->saberAnimLevel = SS_FAST;
+		{//with only one saber on, use fast style (JKEnhanced saber rules: Medium)
+			pm->ps->saberAnimLevel = WP_SaberRules() ? SS_MEDIUM : SS_FAST;
 			animLevelOverridden = qtrue;
 		}
 	}
