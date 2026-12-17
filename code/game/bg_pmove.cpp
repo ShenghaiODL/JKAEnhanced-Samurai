@@ -12775,6 +12775,11 @@ void PM_WeaponLightsaber(void)
 	{//JKEnhanced (g_debugBlock): log the frame saber 2 lights, and whether a saber model is in the off hand
 		static qboolean s_saber2Lit = qfalse;
 		const qboolean lit = (qboolean)pm->ps->saber[1].Active();
+		if ( lit )
+		{//(lit by any path - weapon switch, special move, taunt: the one-saber choice is over)
+			extern qboolean g_playerSaber2Off;
+			g_playerSaber2Off = qfalse;
+		}
 		if ( lit && !s_saber2Lit )
 		{
 			extern cvar_t *g_debugBlock;
