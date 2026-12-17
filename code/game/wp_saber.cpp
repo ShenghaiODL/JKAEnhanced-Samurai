@@ -3078,8 +3078,7 @@ WP_SaberCutEffects
 
 After a cut on a saber fighter who lived through it.
 - One opening, one cut: if they were Open, the cut ends it (they can guard the next swing).
-  If they weren't, an NPC flinches: Open (short). The player doesn't (it cost them the guard for the
-  rest of the enemy's phrase).
+  A wound costs health only (no Open): an opening has to be earned.
 - A solid limb cut on an NPC costs them that limb's use: an arm slows their guard and the gap
   after their attacks ("woundArm", read by the Jedi AI); a hand drops the saber; a leg slows
   them and stops flips and rolls ("woundLeg").
@@ -3106,12 +3105,6 @@ static void WP_SaberCutEffects( gentity_t *attacker, gentity_t *victim, saberCut
 			ps->weaponTime = 0;
 			ps->torsoAnimTimer = 0;
 		}
-	}
-	//(not the player: a flinch took their guard away for the rest of the phrase - every other hit of a
-	//string re-staggered them - so a cut costs them health and nothing else)
-	else if ( victim->s.number != 0 && TIMER_Done( victim, "bossStageRecover" ) )
-	{
-		WP_SaberSetOpen( victim, g_saberOpenShort ? g_saberOpenShort->integer : 400 );
 	}
 	if ( cut != CUT_LIMB || !victim->NPC )
 	{
