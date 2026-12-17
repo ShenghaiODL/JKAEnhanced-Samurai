@@ -5702,6 +5702,11 @@ extern cvar_t	*g_skippingcin;
 	Pmove( &pm );
 	pm.gent = 0;
 
+	if ( ent->s.number == 0 && WP_SaberRules() )
+	{//(not in G_CheckClampUcmd: cgame prediction runs that too)
+		WP_PerfectParryThink( ent );
+	}
+
 	ProcessGenericCmd(ent, pm.cmd.generic_cmd);
 
 	// save results of pmove

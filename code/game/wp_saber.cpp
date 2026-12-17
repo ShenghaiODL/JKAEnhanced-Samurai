@@ -2609,6 +2609,17 @@ qboolean WP_InPerfectParryWindowVs( const gentity_t *self, const gentity_t *atta
 extern qboolean WP_NPCPerfectParry( gentity_t *self );
 void WP_PerfectParryReward( gentity_t *defender, gentity_t *attacker, qboolean heavy, qboolean ranged );
 void WP_PerfectParrySuccess( gentity_t *self, vec3_t impactPoint, vec3_t normal );
+//the player's last plain stop, for the late press (WP_PerfectParryThink)
+static struct
+{
+	int			attacker;	//entity number + 1, 0 = none
+	int			time;
+	qboolean	heavy;
+	int			cost;		//Force the stop took
+	qboolean	upgraded;
+	vec3_t		point, normal;
+} s_lateStop;
+
 static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int saberNum, int bladeNum, qboolean heavy, int attackPower )
 {
 	static int	s_stopBy[MAX_GENTITIES];
@@ -2663,7 +2674,18 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 	{
 		cost = cost * 85 / 100;
 	}
+	const int forceBefore = dps->forcePower;
 	WP_SaberGuardPay( defender, attacker, Q_max( 1, cost ) );
+	if ( defender->s.number == 0 )
+	{//remember it: a tap just after still upgrades it (WP_PerfectParryThink)
+		s_lateStop.attacker = attacker->s.number + 1;
+		s_lateStop.time = level.time;
+		s_lateStop.heavy = heavy;
+		s_lateStop.cost = Q_max( 0, forceBefore - dps->forcePower );
+		s_lateStop.upgraded = qfalse;
+		VectorCopy( saberHitLocation, s_lateStop.point );
+		VectorCopy( saberHitNormal, s_lateStop.normal );
+	}
 	if ( defender->s.number == 0 )
 	{//attack right off a block and the parry recovery is skipped (G_CheckClampUcmd)
 		TIMER_Set( defender, "riposteWindow", 300 );
@@ -7057,6 +7079,9 @@ qboolean WP_SabersCheckLock( gentity_t *ent1, gentity_t *ent2 )
 extern cvar_t	*g_perfectParryWindow;
 extern cvar_t	*g_perfectParryHeavyScale;
 extern cvar_t	*g_perfectParryMissileScale;
+extern cvar_t	*g_perfectParryMax;
+extern cvar_t	*g_perfectParryLate;
+extern cvar_t	*g_perfectParryMissCost;
 extern cvar_t	*g_debugParry;
 
 /*
@@ -7104,14 +7129,17 @@ static const float s_parryStyleScale[SS_NUM_SABER_STYLES] =
 
 int WP_PerfectParryWindowMs( const gentity_t *defender, const gentity_t *attacker, qboolean missile )
 {
-	float window = g_perfectParryWindow->value * G_Difficulty()->parryWindowScale;	//ext_data/difficulty.cfg
+	//saber rules: the profile's ms (400/300/200); g_perfectParryWindow x parryWindowScale is the old way
+	const qboolean rules = WP_SaberRules();
+	float window = rules ? G_Difficulty()->parryWindow : g_perfectParryWindow->value * G_Difficulty()->parryWindowScale;
 	if ( G_SpeedLevel( defender ) >= FORCE_LEVEL_3 )
 	{//JKEnhanced 4B.6: Speed 3 (Focus) - force.cfg speed.parryPct
 		window *= G_ForceTuning()->speedParryPct / 100.0f;
 	}
 	if ( missile )
 	{
-		return (int)( window * g_perfectParryMissileScale->value );
+		window *= g_perfectParryMissileScale->value;
+		return rules ? Q_min( (int)window, g_perfectParryMax->integer ) : (int)window;
 	}
 	if ( attacker && attacker->client && attacker->client->ps.weapon == WP_SABER )
 	{
@@ -7133,7 +7161,7 @@ int WP_PerfectParryWindowMs( const gentity_t *defender, const gentity_t *attacke
 			window *= g_perfectParryHeavyScale->value;
 		}
 	}
-	return (int)window;
+	return rules ? Q_min( (int)window, g_perfectParryMax->integer ) : (int)window;
 }
 
 /*
@@ -7197,6 +7225,79 @@ void WP_PerfectParrySuccess( gentity_t *self, vec3_t impactPoint, vec3_t normal 
 	}
 	G_SoundOnEnt( self, CHAN_ITEM, "sound/items/respawn1.wav" );
 	G_PlayEffect( "saber/saber_block", impactPoint, normal );
+}
+
+/*
+WP_PerfectParryThink (saber rules, the player, each frame after Pmove)
+
+Owns the cost of the parry tap. A tap is the stamp in saberBlockStartTime; a perfect parry
+clears it (WP_PerfectParrySuccess), so a stamp that is still there was not used.
+- Miss: a newer tap replaced it, or it outlived the longest window plus the late press.
+  Costs g_perfectParryMissCost Force. A tap with a bolt near is never charged.
+- Late press: a new tap within g_perfectParryLate ms of a plain stop upgrades that stop to a
+  perfect parry and gives back the Force it cost. Once per stopped blow.
+*/
+void WP_PerfectParryThink( gentity_t *player )
+{
+	static int		s_seenStamp = 0;	//the tap we're waiting on
+	static qboolean	s_seenBolt = qfalse;//a bolt was near when it was tapped
+	if ( !player || !player->client )
+	{
+		return;
+	}
+	playerState_t *ps = &player->client->ps;
+	const int stamp = ps->saberBlockStartTime;
+	const qboolean say = (qboolean)( ( g_debugParry && g_debugParry->integer ) || d_saberCombat->integer );
+
+	if ( stamp != s_seenStamp && s_seenStamp != 0 )
+	{//the last tap was replaced or used. Used = cleared to 0 and is not a miss
+		if ( stamp != 0 && !s_seenBolt )
+		{
+			WP_SaberGuardCost( player, NULL, g_perfectParryMissCost->integer );
+			if ( say )
+			{
+				gi.Printf( "parry: missed tap, -%d Force\n", g_perfectParryMissCost->integer );
+			}
+		}
+	}
+	if ( stamp == 0 )
+	{
+		s_seenStamp = 0;
+		return;
+	}
+	if ( stamp != s_seenStamp )
+	{//a new tap
+		s_seenStamp = stamp;
+		s_seenBolt = (qboolean)( level.time - ps->lastNearbyMissileTime < 300 );
+		gentity_t *by = ( s_lateStop.attacker > 0 ) ? &g_entities[s_lateStop.attacker - 1] : NULL;
+		const int late = level.time - s_lateStop.time;
+		if ( by && by->client && by->health > 0 && !s_lateStop.upgraded && late >= 0 && late <= g_perfectParryLate->integer )
+		{//he was stopped a moment ago and you tapped just after: perfect after all
+			s_lateStop.upgraded = qtrue;
+			if ( say )
+			{
+				gi.Printf( "parry: LATE press %d ms after the stop -> " S_COLOR_GREEN "PERFECT" S_COLOR_WHITE "\n", late );
+			}
+			WP_PerfectParryReward( player, by, s_lateStop.heavy, qfalse );
+			WP_PerfectParrySuccess( player, s_lateStop.point, s_lateStop.normal );
+			ps->forcePower = Q_min( ps->forcePowerMax, ps->forcePower + s_lateStop.cost );
+			s_seenStamp = 0;
+			return;
+		}
+	}
+	if ( level.time - stamp > g_perfectParryMax->integer + g_perfectParryLate->integer )
+	{//nothing came
+		ps->saberBlockStartTime = 0;
+		s_seenStamp = 0;
+		if ( !s_seenBolt )
+		{
+			WP_SaberGuardCost( player, NULL, g_perfectParryMissCost->integer );
+			if ( say )
+			{
+				gi.Printf( "parry: missed tap, -%d Force\n", g_perfectParryMissCost->integer );
+			}
+		}
+	}
 }
 
 /*

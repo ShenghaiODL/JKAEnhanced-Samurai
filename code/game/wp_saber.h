@@ -246,6 +246,7 @@ extern void WP_SaberSetOpen( gentity_t *ent, int ms );
 extern void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen + the opener is freed with a riposte
 extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause );	// the opener half of OpenBy
 extern void WP_SaberFreeOpenerThink( gentity_t *ent );	// frees an opener out of its bounce
+extern void WP_PerfectParryThink( gentity_t *player );	// the player's parry taps: miss cost, late press (each frame, after Pmove)
 extern float WP_SaberRiposteScale( gentity_t *ent );			// swing speed: 0.87 on a marked riposte, else 1
 extern void WP_SaberRiposteMark( gentity_t *ent, int newMove );	// a wind-up started: mark it if it's the riposte
 extern int WP_SaberSwingRunTime( const gentity_t *ent );			// ms since ent's run of swings began, -1 = not swinging

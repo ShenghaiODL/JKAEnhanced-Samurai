@@ -15530,10 +15530,14 @@ void PM_AdjustAttackStates( pmove_t *pm )
 		// LAST frame's buttons (the swap happens after Pmove in ClientThink), so this detects the
 		// attack button's press edge. A new window is only granted past the cooldown;
 		// WP_PerfectParrySuccess resets it.
+		//saber rules: no saber cooldown, every tap restamps (WP_PerfectParryThink charges a miss);
+		//only a stream of bolts keeps the short missile debounce
+		const qboolean tapRules = (qboolean)( WP_SaberRules() && pm->ps->clientNum == 0 );
 		if ( pm->gent && pm->gent->client
 			&& (pm->cmd.buttons&BUTTON_ATTACK)
 			&& !(pm->gent->client->buttons&BUTTON_ATTACK)
-			&& pm->ps->perfectParryDebounce < pm->cmd.serverTime )
+			&& ( pm->ps->perfectParryDebounce < pm->cmd.serverTime
+				|| ( tapRules && ( pm->cmd.serverTime - pm->ps->lastNearbyMissileTime ) >= 300 ) ) )
 		{
 			// Missile fire is much faster-paced than saber swings, so a missed window against
 			// a blaster shouldn't cost anywhere near as long a cooldown as a missed saber parry.
@@ -15542,7 +15546,7 @@ void PM_AdjustAttackStates( pmove_t *pm )
 			extern cvar_t *g_perfectParryCooldownSaber;
 			extern cvar_t *g_perfectParryCooldownMissile;
 			qboolean missileThreat = (qboolean)( ( pm->cmd.serverTime - pm->ps->lastNearbyMissileTime ) < 300 );
-			int cooldown = missileThreat ? g_perfectParryCooldownMissile->integer : g_perfectParryCooldownSaber->integer;
+			int cooldown = missileThreat ? g_perfectParryCooldownMissile->integer : ( tapRules ? 0 : g_perfectParryCooldownSaber->integer );
 			pm->ps->saberBlockStartTime = pm->cmd.serverTime;
 			pm->ps->perfectParryDebounce = pm->cmd.serverTime + cooldown;
 		}
