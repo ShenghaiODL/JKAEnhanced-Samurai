@@ -3936,6 +3936,8 @@ Both fighters are in live strikes and one blade reaches the other's body while t
 almost touching (within g_saberTradeClash units). The blades met on screen, so it is a clash, not a
 cut: both swings bounce, sparks and clang, no damage, no Force cost. The same for player and NPCs.
 A trade where the blades are well apart still cuts (whoever gets there first).
+Dual with both blades lit: if the victim's off-hand blade is the one that met it, it's a guard stop
+instead (x1.5 cost, only the attacker bounces).
 Returns qtrue if it clashed.
 */
 extern cvar_t *g_saberTradeClash;
@@ -3967,6 +3969,7 @@ static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int 
 	vec3_t aTip, onA, onV, best = { 0 };
 	VectorMA( ab->muzzlePoint, ab->length, ab->muzzleDir, aTip );
 	float bestDist = 9999.0f;
+	int bestSaber = 0;
 	for ( int s = 0; s < ( vps->dualSabers ? 2 : 1 ); s++ )
 	{
 		for ( int b = 0; b < vps->saber[s].numBlades; b++ )
@@ -3982,6 +3985,7 @@ static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int 
 			if ( d < bestDist )
 			{
 				bestDist = d;
+				bestSaber = s;
 				VectorAdd( onA, onV, best );
 				VectorScale( best, 0.5f, best );
 			}
@@ -3998,6 +4002,31 @@ static qboolean WP_SaberTradeClash( gentity_t *attacker, gentity_t *victim, int 
 			gi.Printf( "[%d] " S_COLOR_CYAN "TRADE LOCK" S_COLOR_WHITE " %s and %s met with heavy swings: saber lock\n",
 				level.time, attacker->NPC_type ? attacker->NPC_type : "player", victim->NPC_type ? victim->NPC_type : "player" );
 		}
+		return qtrue;
+	}
+	if ( bestSaber == 1 && vps->saberAnimLevel == SS_DUAL && vps->dualSabers
+		&& vps->saber[0].Active() && vps->saber[1].Active() )
+	{//Dual, both blades lit: the off-hand blade met the swing. A guard stop at x1.5 its cost; only the attacker
+	 //bounces, the Dual fighter's swing carries on
+		if ( aps->saberBlocked == BLOCKED_ATK_BOUNCE )
+		{//(already stopped this swing)
+			return qtrue;
+		}
+		const int cost = WP_SaberStopCost( victim, attacker, WP_IsHeavyAttack( attacker ) ) * 3 / 2;
+		aps->saberBounceMove = PM_SaberBounceForAttack( aps->saberMove );
+		aps->saberBlocked = BLOCKED_ATK_BOUNCE;
+		aps->saberEventFlags |= SEF_BLOCKED;
+		extern void Jedi_PhraseBreak( gentity_t *npc );
+		Jedi_PhraseBreak( attacker );
+		vec3_t up = { 0, 0, 1 };
+		WP_SaberBlockEffect( attacker, saberNum, bladeNum, best, up, qfalse );
+		WP_SaberBlockSound( attacker, victim, saberNum, bladeNum );
+		if ( g_debugBlock && g_debugBlock->integer && ( attacker->s.number == 0 || victim->s.number == 0 ) )
+		{
+			gi.Printf( "[%d] " S_COLOR_CYAN "OFF-HAND GUARD" S_COLOR_WHITE " %s's off-hand blade stopped %s's swing mid-attack (blades %.1f apart): %d Force, their swing carries on\n",
+				level.time, victim->NPC_type ? victim->NPC_type : "player", attacker->NPC_type ? attacker->NPC_type : "player", bestDist, cost );
+		}
+		WP_SaberGuardPay( victim, attacker, cost );
 		return qtrue;
 	}
 	const qboolean already = (qboolean)( aps->saberBlocked == BLOCKED_ATK_BOUNCE && vps->saberBlocked == BLOCKED_ATK_BOUNCE );
