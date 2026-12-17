@@ -2785,8 +2785,12 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 		VectorCopy( saberHitLocation, s_lateStop.point );
 		VectorCopy( saberHitNormal, s_lateStop.normal );
 	}
-	//a blocked swing wears the attacker down too (kept even if a late tap upgrades the stop)
-	WP_SaberGuardPay( attacker, defender, g_saberBlockedCost ? g_saberBlockedCost->integer : 5 );
+	//a blocked swing wears the attacker down too (kept even if a late tap upgrades the stop);
+	//not when this stop broke the guard: the attacker keeps the opening they earned
+	if ( WP_SaberOpenTime( defender ) <= 0 )
+	{
+		WP_SaberGuardPay( attacker, defender, g_saberBlockedCost ? g_saberBlockedCost->integer : 5 );
+	}
 	if ( defender->s.number == 0 )
 	{//attack right off a block and the parry recovery is skipped (G_CheckClampUcmd)
 		TIMER_Set( defender, "riposteWindow", 300 );
