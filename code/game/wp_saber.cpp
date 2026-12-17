@@ -7382,7 +7382,7 @@ void WP_PerfectParryThink( gentity_t *player )
 
 	if ( stamp != s_seenStamp && s_seenStamp != 0 )
 	{//the last tap was replaced or used. Used = cleared to 0 and is not a miss
-		if ( stamp != 0 && !s_seenBolt && stamp != s_usedStamp )
+		if ( stamp != 0 && !s_seenBolt && s_seenStamp != s_usedStamp )
 		{
 			WP_SaberGuardCost( player, NULL, g_perfectParryMissCost->integer );
 			if ( say )
