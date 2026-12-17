@@ -9515,8 +9515,8 @@ static int PM_BlockThreatAnim( void )
 	{
 		return BOTH_P6_S6_T_ + pose;
 	}
-	if ( pm->ps->SaberStaff() )
-	{
+	if ( pm->ps->SaberStaff() && ( pm->ps->saber[0].blade[1].active || !WP_SaberRules() ) )
+	{//(saber rules: a staff with one blade lit guards like Medium)
 		return BOTH_P7_S7_T_ + pose;
 	}
 	return BOTH_P1_S1_T_ + pose;
@@ -9631,8 +9631,9 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 					// No directional input — hold the style's idle stance
 					if ( pm->ps->dualSabers && pm->ps->saber[1].Active() )
 						anim = BOTH_SABERDUAL_STANCE;
-					else if ( pm->ps->SaberStaff() )
+					else if ( pm->ps->SaberStaff() && pm->ps->saber[0].blade[1].active )
 						anim = BOTH_SABERSTAFF_STANCE;
+					//(a staff with one blade lit falls through to its style's stance: Medium)
 					else
 						anim = PM_ReadyPoseForSaberAnimLevel();
 				}
@@ -9692,7 +9693,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		{
 			anim = BOTH_SABERDUAL_STANCE;
 		}
-		else if ( (pm->ps->SaberStaff() && (!pm->ps->saber[0].singleBladeStyle||pm->ps->saber[0].blade[1].active))//saber staff with more than first blade active
+		else if ( (pm->ps->SaberStaff() && ((!pm->ps->saber[0].singleBladeStyle && !WP_SaberRules())||pm->ps->saber[0].blade[1].active))//saber staff with more than first blade active (saber rules: one blade lit plays Medium, so it stands like Medium too)
 			|| pm->ps->saber[0].type == SABER_ARC )
 		{
 			anim = BOTH_SABERSTAFF_STANCE;
@@ -10017,14 +10018,14 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		const qboolean heavyWindup = (qboolean)( windup && pm->ps->heavyAttackPhase == 1
 			&& newMove == LS_S_TL2BR + ( pm->ps->heavyAttackMove - LS_A_TL2BR ) );
 		{//JKEnhanced saber rules: a transition between two swings that runs long (the behind-the-back
-		 //spins are 650-700 ms with the blade nowhere useful) is played faster, to fit g_saberTransitionCap.
+		 //spins are 650-700 ms with the blade nowhere useful) is played faster, to fit the style's
+		 //transitionMax (saberanims.cfg; most styles g_saberTransitionCap, Dual 500).
 		 //A long wind-up (Strong: up to 860 ms) the same, to fit the style's windupMax (saberanims.cfg)
-			extern cvar_t	*g_saberTransitionCap;
 			extern float	pm_saberAnimBoost;
 			extern int		PM_AnimLength( int index, animNumber_t anim );
 			extern qboolean ValidAnimFileIndex( int index );
 			const qboolean transition = (qboolean)( WP_SaberRules() && PM_SaberInTransition( newMove ) );
-			const int capMs = transition ? g_saberTransitionCap->integer
+			const int capMs = transition ? WP_SaberStyleTransitionMax( pm->ps->saberAnimLevel )
 				: ( ( windup && !heavyWindup ) ? WP_SaberWindupMax( pm->ps->saberAnimLevel ) : 0 );
 			if ( capMs > 0 && pm->gent && pm->gent->client )
 			{

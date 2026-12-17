@@ -2295,7 +2295,7 @@ static qboolean G_Dismember( gentity_t *ent, vec3_t point,
 	//need size, contents, clipmask
 	limb->svFlags = SVF_USE_CURRENT_ORIGIN;
 	limb->clipmask = MASK_SOLID|CONTENTS_BODY|CONTENTS_CORPSE;
-	limb->contents = CONTENTS_CORPSE|CONTENTS_BODY;
+	limb->contents = CONTENTS_CORPSE;//(JKEnhanced: walk through it like a body - one that landed inside you trapped you)
 	VectorSet( limb->mins, -3.0f, -3.0f, -6.0f );
 	VectorSet( limb->maxs, 3.0f, 3.0f, 6.0f );
 	//JKEnhanced: the top half of someone cut in two gets a box around the whole of it - traces (sabers,
@@ -2315,7 +2315,7 @@ static qboolean G_Dismember( gentity_t *ent, vec3_t point,
 		{//doesn't fit there: the small box, as before
 			VectorSet( limb->mins, -3.0f, -3.0f, -6.0f );
 			VectorSet( limb->maxs, 3.0f, 3.0f, 6.0f );
-			limb->contents = CONTENTS_CORPSE|CONTENTS_BODY;
+			limb->contents = CONTENTS_CORPSE;
 			limb->clipmask = MASK_SOLID|CONTENTS_BODY|CONTENTS_CORPSE;
 		}
 
