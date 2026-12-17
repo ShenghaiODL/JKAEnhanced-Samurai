@@ -2848,7 +2848,7 @@ static qboolean WP_SaberStillChopping( gentity_t *ent, gentity_t *victim )
 #define SABER_TOUCH_DEPTH 2.5f	//a graze shallower than this is only a touch
 
 //the health this cut is worth, before what this swing already took (dealt) comes off
-static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t cut, qboolean limb, float total, qboolean earned, const char *earnedWhy, int dealt )
+static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t cut, qboolean limb, float total, qboolean earned, const char *earnedWhy, int dealt, qboolean *killed )
 {
 	const qboolean isPlayer = (qboolean)( victim->s.number < MAX_CLIENTS );
 	if ( !isPlayer && victim->s.weapon != WP_SABER )
@@ -2867,6 +2867,7 @@ static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t c
 		{
 			gi.Printf( "cut: EARNED KILL (%s)\n", earnedWhy );
 		}
+		*killed = qtrue;
 		return victim->health + dealt;//(dealt comes off again by the caller)
 	}
 	if ( isPlayer && G_IsJediMaster() && cut == CUT_KILL )
@@ -2875,6 +2876,7 @@ static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t c
 		{
 			gi.Printf( "cut: KILL (Jedi Master)\n" );
 		}
+		*killed = qtrue;
 		return victim->health + dealt;
 	}
 	float base, share;
@@ -2931,6 +2933,7 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 	static int		s_level[MAX_GENTITIES];
 	static qboolean	s_earned[MAX_GENTITIES];	//open or down when the swing first touched them
 	static const char *s_earnedWhy[MAX_GENTITIES];
+	static qboolean	s_killed[MAX_GENTITIES];	//an earned or Jedi Master kill already landed this swing
 	static int		s_dealt[MAX_GENTITIES];
 	static float	s_depth[MAX_GENTITIES][2];//[0] torso and head, [1] limbs: an arm's depth doesn't make a nick a kill
 	const int v = victim->s.number;
@@ -2943,6 +2946,7 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 		s_level[v] = CUT_NONE;
 		s_dealt[v] = 0;
 		s_earned[v] = qfalse;
+		s_killed[v] = qfalse;
 		s_earnedWhy[v] = "";
 		if ( WP_SaberOpenTime( victim ) > 0 )
 		{
@@ -3033,7 +3037,17 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 	//the same grade can still grow: a touch that goes deeper becomes a shallow cut, and a limb
 	//graze that reaches the torso becomes a torso cut. Only the difference is taken.
 	//(a kill lands once a swing: after a wound, a repeat of the same grade only counts if it grows)
-	const int take0 = WP_SaberCutTake( attacker, victim, cut, (qboolean)limb, total, s_earned[v], s_earnedWhy[v], s_dealt[v] );
+	if ( s_killed[v] )
+	{//(undying, a god-mode NPC, a boss mid-recover: the kill lands once a swing)
+		if ( g_debugDamage->integer )
+		{
+			gi.Printf( "cut: no deeper than this swing has already cut\n" );
+		}
+		return CUT_NONE;
+	}
+	qboolean killed = qfalse;
+	const int take0 = WP_SaberCutTake( attacker, victim, cut, (qboolean)limb, total, s_earned[v], s_earnedWhy[v], s_dealt[v], &killed );
+	s_killed[v] = killed;
 	int take = take0 - s_dealt[v];
 	if ( cut == s_level[v] )
 	{
