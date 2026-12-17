@@ -246,7 +246,7 @@ extern void WP_SaberSetOpen( gentity_t *ent, int ms );
 extern void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen + the opener is freed with a riposte
 extern int WP_SaberSwingSide( int saberMove );	// 1 right, -1 left, 0 centre, from the defender's view
 extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );	// a repeat of the last swing's side, within g_saberReadMemory
-extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause );	// the opener half of OpenBy
+extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause, qboolean noCut = qfalse );	// the opener half of OpenBy
 extern void WP_SaberFreeOpenerThink( gentity_t *ent );	// frees an opener out of its bounce
 extern void WP_PerfectParryThink( gentity_t *player );	// the player's parry taps: miss cost, late press (each frame, after Pmove)
 extern float WP_SaberRiposteScale( gentity_t *ent );			// swing speed: 0.87 on a marked riposte, else 1

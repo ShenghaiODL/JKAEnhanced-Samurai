@@ -10890,8 +10890,8 @@ void PM_SaberLockBreak( gentity_t *gent, gentity_t *genemy, saberLockResult_t re
 			{
 				TIMER_Set( genemy, "attackDelay", g_saberOpenLong->integer );
 			}
-			extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause );
-			WP_SaberFreeOpener( pm->gent, genemy, "lock won" );
+			extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause, qboolean noCut );
+			WP_SaberFreeOpener( pm->gent, genemy, "lock won", qtrue );
 		}
 		if ( Q_irand( 0, 1 ) )
 		{

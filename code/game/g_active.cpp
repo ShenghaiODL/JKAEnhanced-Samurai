@@ -2675,7 +2675,11 @@ qboolean G_CheckClampUcmd( gentity_t *ent, usercmd_t *ucmd )
 
 	if ( WP_SaberRules() && ent->client && WP_SaberOpenTime( ent ) > 0 && !PM_InKnockDown( &ent->client->ps ) )
 	{//JKEnhanced: an Open fighter is held in place (the camera still turns: angles are left alone)
-		ucmd->forwardmove = ucmd->rightmove = ucmd->upmove = 0;
+		ucmd->forwardmove = ucmd->rightmove = 0;
+		if ( ucmd->upmove > 0 )
+		{//no jumping, but a crouch stays
+			ucmd->upmove = 0;
+		}
 	}
 	WP_SaberFreeOpenerThink( ent );
 
