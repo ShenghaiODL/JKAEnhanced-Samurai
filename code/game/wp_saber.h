@@ -253,7 +253,7 @@ extern int WP_SaberStyleRiposteWindow( int saberAnimLevel );
 extern qboolean WP_SaberGuardUp( gentity_t *ent );				// Guard raised and able to stop a swing
 extern int WP_SaberOpenTime( gentity_t *ent );					// ms of Open (off balance) left, 0 = not Open
 extern void WP_SaberSetOpen( gentity_t *ent, int ms );
-extern void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen + the opener is freed with a riposte
+extern int WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen (x the style's openMult) + the opener is freed with a riposte; returns the ms
 extern int WP_SaberSwingSide( int saberMove );	// start quadrant + 1, 0 if not a directional swing
 extern const char *WP_SaberSwingSideName( int side );	// "upper left" etc., attacker's view
 extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );	// a repeat of the last swing's side, within g_saberReadMemory

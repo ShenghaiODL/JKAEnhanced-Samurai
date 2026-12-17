@@ -12656,6 +12656,7 @@ void PM_WeaponLightsaber(void)
 	}
 	else if ( WP_SaberRules()
 		&& !pm->ps->dualSabers
+		&& ( pm->ps->saber[0].type == SABER_STAFF || ( pm->ps->saber[0].stylesLearned & ( 1 << SS_STAFF ) ) )
 		&& pm->ps->saber[0].numBlades > 1
 		&& pm->ps->saber[0].blade[0].active
 		&& !pm->ps->saber[0].blade[1].active )
