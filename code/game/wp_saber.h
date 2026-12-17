@@ -234,6 +234,7 @@ typedef struct saberStyleSheet_s
 	int		numPhrases;	// NPC attack strings (LS_A_* moves), used in turn
 	int		phraseLen[SABER_STYLE_PHRASES];
 	int		phrase[SABER_STYLE_PHRASES][SABER_PHRASE_SWINGS];
+	float	wound;		// share of max health a solid torso/head cut takes when it isn't an earned kill (0 = 0.35)
 } saberStyleSheet_t;
 extern qboolean WP_SaberRules( void );
 extern void WP_LoadSaberStyleSheet( void );						// ext_data/saberanims.cfg

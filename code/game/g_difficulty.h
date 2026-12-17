@@ -21,7 +21,8 @@ typedef struct difficultyProfile_s
 	int		nerveShift;				// added to enemy nerve (0-100; bosses / no-flee untouched)
 	float	guardScale;				// x on NPC saber guard pools
 	float	heavyCooldownScale;		// x on g_heavyAttackCooldown (time between NPC heavy attacks)
-	float	coreCutToPlayer;		// saber rules: share of max health a solid torso/head cut takes off the player
+	float	coreCutToPlayer;		// saber rules: share of max health a solid torso/head cut takes off the player (no longer read)
+	float	woundToPlayer;			// saber rules: x on the style's wound share when the player takes a saber wound
 } difficultyProfile_t;
 
 void						G_LoadDifficultyProfiles( void );

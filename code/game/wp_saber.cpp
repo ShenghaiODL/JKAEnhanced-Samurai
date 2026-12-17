@@ -1904,6 +1904,13 @@ const saberStyleSheet_t *WP_SaberStyleSheet( int saberAnimLevel )
 	return s_styleSheetLoaded ? &s_styleSheet[saberAnimLevel] : &s_defaultStyleSheet[saberAnimLevel];
 }
 
+//a style's wound share of max health (the sheet's 0 means "not set": 0.35)
+static float WP_SaberStyleWound( int saberAnimLevel )
+{
+	const float w = WP_SaberStyleSheet( saberAnimLevel )->wound;
+	return w > 0.0f ? w : 0.35f;
+}
+
 //ms an ordinary wind-up lasts at least in this style: its sheet's "windup", kept between
 //g_saberWindupMin and g_saberWindupCap so no style opens much faster than the rest
 int WP_SaberWindup( int saberAnimLevel )
@@ -1940,6 +1947,7 @@ static void WP_ParseSaberStyleBlock( const char **p, saberStyleSheet_t *sheet )
 		else if ( !Q_stricmp( token, "windup" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->windup = n; }
 		else if ( !Q_stricmp( token, "recover" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->recover = n; }
 		else if ( !Q_stricmp( token, "weight" ) )	{ if ( !COM_ParseInt( p, &n ) ) sheet->weight = n; }
+		else if ( !Q_stricmp( token, "wound" ) )	{ float f; if ( !COM_ParseFloat( p, &f ) ) sheet->wound = f; }
 		else if ( !Q_stricmp( token, "phrase" ) )
 		{//phrase TL2BR R2L T2B: up to 4 swings on one line; a style's first phrase line replaces the built-in set
 			static const char *swingNames[7] = { "TL2BR", "L2R", "BL2TR", "BR2TL", "R2L", "TR2BL", "T2B" };
@@ -2633,10 +2641,12 @@ blade went through and where - not from a health number.
   on its own: the engine's "went through the limb" test says yes to every limb hit with
   g_saberMoreRealistic 2+, so it can't be trusted to mean a severed arm. The wound that finishes
   them (the third) takes the limb off.
-- solid cut on the torso or head: a kill.
-A wound is a third of max health, so three finish anyone. A staged boss loses a third of a stage
-to a wound and the whole stage to a kill-grade cut (G_BossStageClamp holds them at the floor).
-The player is never maimed: graze 12%, limb 30%, torso/head by difficulty (coreCutToPlayer).
+- solid cut on the torso or head: the top grade.
+Earned kill: the victim is Open or knocked down when the swing first touches, and the cut is on the
+torso or head and at least SABER_TOUCH_DEPTH deep. Otherwise a wound by the attacker's style
+(WP_SaberCutTake). Jedi Master: a solid cut on the player kills. A staged boss loses a stage to an
+earned kill (G_BossStageClamp holds it at the floor).
+The player is never maimed: wounds scale by difficulty (woundToPlayer).
 One swing is one cut: later frames of the same swing only count if they make it worse. A swing is
 the attacker's swing id (WP_SaberTrackSwingRun), so a quick repeat in the same direction is a new cut.
 Thrown sabers, finishers and ordinary troopers keep the older damage rules.
@@ -2837,6 +2847,80 @@ static qboolean WP_SaberStillChopping( gentity_t *ent, gentity_t *victim )
 
 #define SABER_TOUCH_DEPTH 2.5f	//a graze shallower than this is only a touch
 
+//the health this cut is worth, before what this swing already took (dealt) comes off
+static int WP_SaberCutTake( gentity_t *attacker, gentity_t *victim, saberCut_t cut, qboolean limb, float total, qboolean earned, const char *earnedWhy, int dealt )
+{
+	const qboolean isPlayer = (qboolean)( victim->s.number < MAX_CLIENTS );
+	if ( !isPlayer && victim->s.weapon != WP_SABER )
+	{//wampas, bosses without a saber: the old numbers
+		if ( cut == CUT_KILL )
+		{
+			return victim->health + dealt;
+		}
+		const int stage = G_BossStageSize( victim );
+		const float part = ( cut == CUT_GRAZE && total < SABER_TOUCH_DEPTH ) ? 6.0f : ( ( cut == CUT_GRAZE && !limb ) ? 2.0f : 3.0f );
+		return (int)ceil( ( stage ? stage : victim->max_health ) / part );
+	}
+	if ( earned && !limb && total >= SABER_TOUCH_DEPTH )
+	{
+		if ( g_debugDamage->integer )
+		{
+			gi.Printf( "cut: EARNED KILL (%s)\n", earnedWhy );
+		}
+		return victim->health + dealt;//(dealt comes off again by the caller)
+	}
+	if ( isPlayer && G_IsJediMaster() && cut == CUT_KILL )
+	{
+		if ( g_debugDamage->integer )
+		{
+			gi.Printf( "cut: KILL (Jedi Master)\n" );
+		}
+		return victim->health + dealt;
+	}
+	float base, share;
+	const char *kind;
+	if ( cut == CUT_GRAZE && total < SABER_TOUCH_DEPTH )
+	{
+		share = 1.0f / 6.0f;
+		kind = "touch";
+	}
+	else if ( limb )
+	{
+		share = 0.5f;
+		kind = "limb";
+	}
+	else if ( cut == CUT_KILL )
+	{
+		share = 1.0f;
+		kind = "solid";
+	}
+	else
+	{
+		share = 0.6f;
+		kind = "shallow";
+	}
+	const int style = attacker->client ? attacker->client->ps.saberAnimLevel : SS_MEDIUM;
+	const float wound = WP_SaberStyleWound( style );
+	if ( isPlayer )
+	{
+		const float scale = g_saberPlayerDamageScale ? g_saberPlayerDamageScale->value : 1.0f;
+		//(undying no longer raises max health to 999, so this is the real max)
+		const int maxHealth = victim->client->ps.stats[STAT_MAX_HEALTH] > 0 ? victim->client->ps.stats[STAT_MAX_HEALTH] : victim->max_health;
+		base = maxHealth * G_Difficulty()->woundToPlayer * scale;
+	}
+	else
+	{
+		const int stage = G_BossStageSize( victim );
+		base = (float)( stage ? stage : victim->max_health );
+	}
+	const int take = (int)ceil( base * wound * share );
+	if ( g_debugDamage->integer )
+	{
+		gi.Printf( "cut: WOUND %d%% of %d (style %d, %s) -> %d\n", (int)( wound * share * 100.0f + 0.5f ), (int)base, style, kind, take );
+	}
+	return take;
+}
+
 //returns the cut this frame made it (CUT_NONE = nothing worse than the swing has already done)
 //and the health to take for it. *hitLocPtr may move to the limb, when that's where the solid cut is
 static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, float coreDepth, float limbDepth, int limbLoc, int *hitLocPtr, qboolean through, int *damage )
@@ -2845,6 +2929,8 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 	static int		s_id[MAX_GENTITIES];
 	static int		s_time[MAX_GENTITIES];
 	static int		s_level[MAX_GENTITIES];
+	static qboolean	s_earned[MAX_GENTITIES];	//open or down when the swing first touched them
+	static const char *s_earnedWhy[MAX_GENTITIES];
 	static int		s_dealt[MAX_GENTITIES];
 	static float	s_depth[MAX_GENTITIES][2];//[0] torso and head, [1] limbs: an arm's depth doesn't make a nick a kill
 	const int v = victim->s.number;
@@ -2856,6 +2942,18 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 		s_id[v] = id;
 		s_level[v] = CUT_NONE;
 		s_dealt[v] = 0;
+		s_earned[v] = qfalse;
+		s_earnedWhy[v] = "";
+		if ( WP_SaberOpenTime( victim ) > 0 )
+		{
+			s_earned[v] = qtrue;
+			s_earnedWhy[v] = "Open";
+		}
+		else if ( PM_InKnockDown( &victim->client->ps ) )
+		{
+			s_earned[v] = qtrue;
+			s_earnedWhy[v] = "down";
+		}
 		s_depth[v][0] = s_depth[v][1] = 0.0f;
 	}
 	s_time[v] = level.time;
@@ -2934,30 +3032,12 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 
 	//the same grade can still grow: a touch that goes deeper becomes a shallow cut, and a limb
 	//graze that reaches the torso becomes a torso cut. Only the difference is taken.
-	int take;
-	if ( isPlayer )
-	{
-		const float frac = cut == CUT_GRAZE ? 0.12f : ( cut == CUT_LIMB ? 0.3f : G_Difficulty()->coreCutToPlayer );
-		const float scale = g_saberPlayerDamageScale ? g_saberPlayerDamageScale->value : 1.0f;
-		//(undying no longer raises max health to 999, so this is the real max)
-		const int maxHealth = victim->client->ps.stats[STAT_MAX_HEALTH] > 0 ? victim->client->ps.stats[STAT_MAX_HEALTH] : victim->max_health;
-		take = (int)ceil( maxHealth * frac * scale ) - s_dealt[v];
-	}
-	else if ( cut == CUT_KILL )
-	{//(a staged boss is held at its stage floor by G_BossStageClamp)
-		take = victim->health;
-	}
-	else
-	{
-		const int stage = G_BossStageSize( victim );
-		//a shallow cut on the torso or head takes half; a limb cut a third (three wounds finish)
-		//a touch (under SABER_TOUCH_DEPTH) takes a sixth, wherever it lands
-		const float part = ( cut == CUT_GRAZE && total < SABER_TOUCH_DEPTH ) ? 6.0f : ( ( cut == CUT_GRAZE && !limb ) ? 2.0f : 3.0f );
-		take = (int)ceil( ( stage ? stage : victim->max_health ) / part ) - s_dealt[v];
-	}
+	//(a kill lands once a swing: after a wound, a repeat of the same grade only counts if it grows)
+	const int take0 = WP_SaberCutTake( attacker, victim, cut, (qboolean)limb, total, s_earned[v], s_earnedWhy[v], s_dealt[v] );
+	int take = take0 - s_dealt[v];
 	if ( cut == s_level[v] )
 	{
-		if ( take <= 0 || ( cut == CUT_KILL && victim->s.number >= MAX_CLIENTS ) )
+		if ( take <= 0 || cut == CUT_KILL )
 		{//(a kill cut lands once a swing, even on someone who can't die)
 			if ( g_debugDamage->integer )
 			{

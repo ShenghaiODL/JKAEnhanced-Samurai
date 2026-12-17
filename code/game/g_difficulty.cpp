@@ -28,11 +28,11 @@ extern cvar_t	*g_spskill;
 
 static const difficultyProfile_t s_defaultProfiles[NUM_DIFFICULTY_PROFILES] =
 {
-	//	bolt	wpnSkill	saber	parry	nerve	guard	heavyCD	coreCut
-	{	0.4f,	-1,			0.75f,	1.2f,	-10,	0.85f,	1.4f,	0.5f	},	// 0: easy
-	{	0.6f,	0,			1.0f,	1.0f,	0,		1.0f,	1.0f,	0.7f	},	// 1: normal
-	{	0.8f,	1,			1.25f,	0.9f,	5,		1.15f,	0.85f,	0.85f	},	// 2: hard (Jedi Knight)
-	{	0.9f,	1,			1.35f,	0.85f,	8,		1.25f,	0.75f,	1.0f	},	// 3: Jedi Master (g_spskill 2 + handicap 50)
+	//	bolt	wpnSkill	saber	parry	nerve	guard	heavyCD	coreCut	wound
+	{	0.4f,	-1,			0.75f,	1.2f,	-10,	0.85f,	1.4f,	0.5f,	0.8f	},	// 0: easy
+	{	0.6f,	0,			1.0f,	1.0f,	0,		1.0f,	1.0f,	0.7f,	1.0f	},	// 1: normal
+	{	0.8f,	1,			1.25f,	0.9f,	5,		1.15f,	0.85f,	0.85f,	1.2f	},	// 2: hard (Jedi Knight)
+	{	0.9f,	1,			1.35f,	0.85f,	8,		1.25f,	0.75f,	1.0f,	1.4f	},	// 3: Jedi Master (g_spskill 2 + handicap 50)
 };
 
 static cvar_t	*s_handicap = NULL;
@@ -96,6 +96,7 @@ static void G_ParseDifficultyBlock( const char **p, difficultyProfile_t *prof )
 		else if ( !Q_stricmp( token, "guardScale" ) )			{ if ( !COM_ParseFloat( p, &f ) ) prof->guardScale = f; }
 		else if ( !Q_stricmp( token, "heavyCooldownScale" ) )	{ if ( !COM_ParseFloat( p, &f ) ) prof->heavyCooldownScale = f; }
 		else if ( !Q_stricmp( token, "coreCutToPlayer" ) )		{ if ( !COM_ParseFloat( p, &f ) ) prof->coreCutToPlayer = f; }
+		else if ( !Q_stricmp( token, "woundToPlayer" ) )		{ if ( !COM_ParseFloat( p, &f ) ) prof->woundToPlayer = f; }
 		else
 		{
 			Com_Printf( S_COLOR_YELLOW"difficulty.cfg: unknown key '%s'\n", token );
