@@ -12752,6 +12752,21 @@ void PM_WeaponLightsaber(void)
 	{//if overrid the player's saberAnimLevel, let the cgame know
 		cg.saberAnimLevelPending = pm->ps->saberAnimLevel;
 	}
+	if ( pm->ps->clientNum == 0 && pm->ps->dualSabers )
+	{//JKEnhanced (g_debugBlock): log the frame saber 2 lights, and whether a saber model is in the off hand
+		static qboolean s_saber2Lit = qfalse;
+		const qboolean lit = (qboolean)pm->ps->saber[1].Active();
+		if ( lit && !s_saber2Lit )
+		{
+			extern cvar_t *g_debugBlock;
+			if ( g_debugBlock && g_debugBlock->integer )
+			{
+				Com_Printf( "saber 2 lit: move %s, torso %s, off-hand model %s\n", saberMoveData[pm->ps->saberMove].name,
+					animTable[pm->ps->torsoAnim].name, ( pm->gent && pm->gent->weaponModel[1] >= 0 ) ? "yes" : "NONE" );
+			}
+		}
+		s_saber2Lit = lit;
+	}
 	if ( pm->ps->clientNum == 0 )
 	{//JKEnhanced: log the player's style changes (g_debugBlock), and the next 3 moves' anims
 		static int s_loggedStyle = -1;

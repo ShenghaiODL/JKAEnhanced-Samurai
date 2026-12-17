@@ -402,6 +402,15 @@ void Svcmd_SaberAttackCycle_f( void )
 	}
 
 	gentity_t *self = G_GetSelfForPlayerCmd();
+	{//JKEnhanced (g_debugBlock): log each style-key press, to tell a key press from code turning saber 2 on
+		extern cvar_t *g_debugBlock;
+		if ( g_debugBlock && g_debugBlock->integer && self->client )
+		{
+			gi.Printf( "style key pressed: style %d, saber 2 %s, blade 2 %s\n", self->client->ps.saberAnimLevel,
+				!self->client->ps.dualSabers ? "none" : ( self->client->ps.saber[1].Active() ? "lit" : "off" ),
+				self->client->ps.saber[0].numBlades < 2 ? "none" : ( self->client->ps.saber[0].blade[1].active ? "lit" : "off" ) );
+		}
+	}
 	if ( self->s.weapon != WP_SABER )
 	{// saberAttackCycle button also switches to saber
 		gi.SendConsoleCommand("weapon 1" );
