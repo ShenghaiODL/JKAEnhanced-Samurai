@@ -394,6 +394,8 @@ extern qboolean PM_SaberInStart( int move );
 extern qboolean PM_SaberInTransition( int move );
 extern qboolean PM_SaberInAttack( int move );
 extern qboolean WP_SaberCanTurnOffSomeBlades( saberInfo_t *saber );
+qboolean g_playerSaber2Off = qfalse;	//JKEnhanced: the player turned the second saber off with the style key (relighting keeps it off; resets on load)
+
 void Svcmd_SaberAttackCycle_f( void )
 {
 	if ( !&g_entities[0] || !g_entities[0].client )
@@ -456,6 +458,10 @@ void Svcmd_SaberAttackCycle_f( void )
 						WP_SaberAddG2SaberModels( self, qfalse );
 					}
 					WP_SaberAddHolsteredG2SaberModels( self, qtrue );
+					if ( self->s.number == 0 )
+					{
+						g_playerSaber2Off = qtrue;
+					}
 				}
 			}
 			else if ( !self->client->ps.saber[0].ActiveManualOnly() )
@@ -480,6 +486,10 @@ void Svcmd_SaberAttackCycle_f( void )
 				G_RemoveHolsterModels( self );
 				WP_SaberAddG2SaberModels( self, qtrue );
 				self->client->ps.saber[1].Activate();
+				if ( self->s.number == 0 )
+				{
+					g_playerSaber2Off = qfalse;
+				}
 			}
 			return;
 		}

@@ -9551,6 +9551,25 @@ static saberMoveName_t PM_NPCPhraseAttack( void )
 
 static int s_pmStyleLogMoves = 0;	//JKEnhanced: saber moves left to log after the player's style changed (g_debugBlock)
 
+//JKEnhanced: relight sabers that are all off (a swing or block after a putaway, e.g. from a grip).
+//Stock lit every saber but never put the off-hand model back, so a second saber came on unseen and the
+//style flipped to Dual. Now: a player who turned saber 2 off keeps one saber; otherwise both come back, drawn.
+static void PM_SaberRelight( void )
+{
+	extern qboolean g_playerSaber2Off;
+	if ( pm->ps->dualSabers && pm->ps->clientNum == 0 && g_playerSaber2Off )
+	{
+		pm->ps->saber[0].Activate();
+		return;
+	}
+	pm->ps->SaberActivate();
+	if ( pm->ps->dualSabers && pm->gent && pm->gent->weaponModel[1] == -1 )
+	{
+		G_RemoveHolsterModels( pm->gent );
+		WP_SaberAddG2SaberModels( pm->gent, qtrue );
+	}
+}
+
 void PM_SetSaberMove(saberMoveName_t newMove)
 {
 	unsigned int setflags;
@@ -9597,7 +9616,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 			manualBlocking = qtrue;
 			if ( !pm->ps->SaberActive() )
 			{//turn on all blades and sabers if none are currently on
-				pm->ps->SaberActivate();
+				PM_SaberRelight();
 			}
 			if ( pm->ps->saber[0].type == SABER_CLAW )
 			{
@@ -13587,7 +13606,7 @@ void PM_WeaponLightsaber(void)
 
 			if ( !pm->ps->SaberActive() )
 			{//turn on the saber if it's not on
-				pm->ps->SaberActivate();
+				PM_SaberRelight();
 			}
 
 			PM_SetSaberMove( (saberMoveName_t)newmove );
