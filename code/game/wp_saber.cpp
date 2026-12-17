@@ -4621,6 +4621,11 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float bladeDamage, int baseDFlags,
 						{//JKEnhanced: the riposte after a perfect parry gets through once (no damage bonus)
 							TIMER_Remove( ent, "perfectRiposte" );
 						}
+						if ( WP_SaberRules() && saberFighter && hitLoc[i] != HL_NONE )
+						{//saber rules: what comes off is where the cut was judged, not the first spot the blade touched
+						 //this frame (centre chest or back has no part to cut, so nothing comes off there)
+							hitDismemberLoc[i] = hitLoc[i];
+						}
 						if ( g_debugDamage->integer )
 						{
 							gi.Printf( "saber: victim %d hitloc %d (x%.2f) contact %.1f -> %d dmg%s, dismemberLoc %d\n",
