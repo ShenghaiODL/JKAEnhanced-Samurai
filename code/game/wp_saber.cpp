@@ -2113,6 +2113,100 @@ void WP_SaberSetOpen( gentity_t *ent, int ms )
 	}
 }
 
+extern qboolean PM_KickingAnim( int anim );
+extern cvar_t *g_saberRiposteWindow;
+extern cvar_t *g_saberRiposteSpeed;
+
+/*
+WP_SaberFreeOpener
+
+The half of "X opened Y" that helps the opener: the swing they were in ends (a live strike is left
+alone) so they can answer at once, and their next swing is a quick riposte (see WP_SaberRiposteMark).
+A kick, a lock-win anim or a knockdown is not cut short.
+*/
+void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause )
+{
+	if ( !WP_SaberRules() || !opener || !opener->client || opener->health <= 0 || opener->client->ps.weapon != WP_SABER )
+	{
+		return;
+	}
+	playerState_t *ps = &opener->client->ps;
+	if ( !PM_SaberInAttack( ps->saberMove ) && !PM_InKnockDown( ps ) && ps->saberLockTime <= level.time
+		&& !PM_KickingAnim( ps->legsAnim ) && !PM_KickingAnim( ps->torsoAnim ) )
+	{//(the same fields ClientThink_real's riposte block clears)
+		ps->weaponTime = 0;
+		ps->saberMove = ps->saberMoveNext = LS_READY;
+		ps->saberBlocked = BLOCKED_NONE;
+		ps->saberBounceMove = LS_NONE;
+		ps->torsoAnimTimer = 0;
+	}
+	const int window = g_saberRiposteWindow ? g_saberRiposteWindow->integer : 500;
+	TIMER_Set( opener, "riposteFrom", window );
+	if ( d_saberCombat->integer )
+	{
+		gi.Printf( "[%d] OPENED %s by %s (%s): %s freed, riposte for %d ms\n", level.time,
+			( victim && victim->NPC_type ) ? victim->NPC_type : "player",
+			opener->NPC_type ? opener->NPC_type : "player", cause,
+			opener->NPC_type ? opener->NPC_type : "player", window );
+	}
+}
+
+/*
+WP_SaberOpenBy
+
+One entry point for "opener knocked victim Open": the Open, plus the opener is freed with a riposte.
+opener may be NULL (a plain Open).
+*/
+void WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause )
+{
+	WP_SaberSetOpen( victim, ms );
+	if ( opener && victim && victim->client && victim->health > 0 && ms > 0 )
+	{
+		WP_SaberFreeOpener( opener, victim, cause );
+	}
+}
+
+/*
+WP_SaberRiposteMark
+
+Called as a saber move starts. A wind-up that starts while "riposteFrom" runs is the riposte: it is
+marked (first swing only). The mark clears when the swing's moves end.
+*/
+void WP_SaberRiposteMark( gentity_t *ent, int newMove )
+{
+	if ( !WP_SaberRules() || !ent || !ent->client )
+	{
+		return;
+	}
+	if ( newMove >= LS_S_TL2BR && newMove <= LS_S_T2B )
+	{
+		if ( !TIMER_Done( ent, "riposteFrom" ) )
+		{
+			TIMER_Remove( ent, "riposteFrom" );
+			TIMER_Set( ent, "riposteSwing", 1500 );
+			if ( d_saberCombat->integer )
+			{
+				gi.Printf( "[%d] RIPOSTE %s: %s at x%.2f\n", level.time, ent->NPC_type ? ent->NPC_type : "player",
+					saberMoveData[newMove].name, g_saberRiposteSpeed ? g_saberRiposteSpeed->value : 0.87f );
+			}
+		}
+	}
+	else if ( TIMER_Exists( ent, "riposteSwing" ) && !PM_SaberInStart( newMove ) && !PM_SaberInAttack( newMove ) )
+	{
+		TIMER_Remove( ent, "riposteSwing" );
+	}
+}
+
+//the speed of a marked riposte swing (anim time is divided by this); 1 otherwise
+float WP_SaberRiposteScale( gentity_t *ent )
+{
+	if ( !WP_SaberRules() || !ent || !ent->client || TIMER_Done( ent, "riposteSwing" ) )
+	{
+		return 1.0f;
+	}
+	return g_saberRiposteSpeed ? Com_Clamp( 0.5f, 1.0f, g_saberRiposteSpeed->value ) : 0.87f;
+}
+
 typedef enum
 {
 	GUARD_UP = 0,
@@ -2402,7 +2496,7 @@ static void WP_SaberGuardPay( gentity_t *ent, gentity_t *attacker, int cost )
 		return;
 	}
 	const int openMs = g_saberOpenLong ? g_saberOpenLong->integer : 1500;
-	WP_SaberSetOpen( ent, openMs );
+	WP_SaberOpenBy( ent, ( attacker && attacker->client ) ? attacker : NULL, openMs, "guard drained" );
 	if ( ent->NPC )
 	{//boss stages and the target bar read this as "guard broken"; the Force comes back when it ends (NPC_BSJedi_Default)
 		ent->NPC->guardBreakTime = level.time + openMs;
@@ -7193,7 +7287,7 @@ void WP_PerfectParryReward( gentity_t *defender, gentity_t *attacker, qboolean h
 		}
 		if ( WP_SaberRules() )
 		{//the attacker is Open: short, or medium off a heavy attack or kata
-			WP_SaberSetOpen( attacker, heavy ? g_saberOpenMedium->integer : g_saberOpenShort->integer );
+			WP_SaberOpenBy( attacker, defender, heavy ? g_saberOpenMedium->integer : g_saberOpenShort->integer, "perfect parry" );
 		}
 		else
 		{
@@ -12365,7 +12459,7 @@ void WP_ResistForcePush( gentity_t *self, gentity_t *pusher, qboolean noPenalty 
 		&& !PM_SaberInSpecialAttack( self->client->ps.torsoAnim ) && TIMER_Done( self, "bossStageRecover" ) )
 	{//JKEnhanced saber rules: a push or pull that catches a saber fighter mid-swing knocks them Open
 	 //(standing or guarding they hold, and it costs them Force below)
-		WP_SaberSetOpen( self, g_saberOpenMedium ? g_saberOpenMedium->integer : 800 );
+		WP_SaberOpenBy( self, pusher, g_saberOpenMedium ? g_saberOpenMedium->integer : 800, "push" );
 		return;
 	}
 

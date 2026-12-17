@@ -214,6 +214,8 @@ cvar_t	*g_saberBlockThreat;
 cvar_t	*g_saberRules;
 cvar_t	*g_saberOpenShort;
 cvar_t	*g_saberOpenMedium;
+cvar_t	*g_saberRiposteWindow;
+cvar_t	*g_saberRiposteSpeed;
 cvar_t	*g_saberOpenLong;
 cvar_t	*g_saberGuardRegenPause;
 cvar_t	*g_saberHeavyStopCost;
@@ -812,6 +814,8 @@ void G_InitCvars( void ) {
 	g_saberBlockThreat = gi.cvar( "g_saberBlockThreat", "1", CVAR_ARCHIVE );//1 = the held block pose faces the nearest enemy swing (WASD when nobody's swinging). 0 = WASD only
 	g_saberRules = gi.cvar( "g_saberRules", "1", CVAR_ARCHIVE );//JKEnhanced "a blade in the way" (Saber_System_Concept.md): 1 = a raised guard stops every swing from the front and costs Force; with no guard up a blade that reaches the body cuts. 0 = the old rules
 	g_saberOpenShort = gi.cvar( "g_saberOpenShort", "400", 0 );//ms Open (off balance) after your swing is perfect-parried
+	g_saberRiposteWindow = gi.cvar( "g_saberRiposteWindow", "500", CVAR_ARCHIVE );//saber rules: ms after you open someone that your next swing is a riposte
+	g_saberRiposteSpeed = gi.cvar( "g_saberRiposteSpeed", "0.87", CVAR_ARCHIVE );//saber rules: a riposte swing plays at this fraction of its time (lower = quicker)
 	g_saberOpenMedium = gi.cvar( "g_saberOpenMedium", "800", 0 );//ms Open after your heavy attack or kata is perfect-parried
 	g_saberOpenLong = gi.cvar( "g_saberOpenLong", "1500", 0 );//ms Open when a guard runs out of Force
 	g_saberGuardRegenPause = gi.cvar( "g_saberGuardRegenPause", "1000", 0 );//ms Force regen pauses after a guard stops a saber swing (holding guard never pauses it)

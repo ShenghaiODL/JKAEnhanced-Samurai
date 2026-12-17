@@ -10010,6 +10010,9 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 	}
 	if (anim!=-1)
 	{
+		extern void WP_SaberRiposteMark( gentity_t *ent, int newMove );
+		extern float WP_SaberRiposteScale( gentity_t *ent );
+		WP_SaberRiposteMark( pm->gent, newMove );
 		const qboolean windup = (qboolean)( WP_SaberRules() && newMove >= LS_S_TL2BR && newMove <= LS_S_T2B );
 		const qboolean heavyWindup = (qboolean)( windup && pm->ps->heavyAttackPhase == 1
 			&& newMove == LS_S_TL2BR + ( pm->ps->heavyAttackMove - LS_A_TL2BR ) );
@@ -10050,6 +10053,10 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 					pm_saberAnimBoost = (float)playMs / (float)fillMs;
 				}
 			}
+			if ( WP_SaberRules() && ( windup || ( newMove >= LS_A_TL2BR && newMove <= LS_A_T2B ) ) )
+			{//a riposte swing plays quicker
+				pm_saberAnimBoost *= 1.0f / WP_SaberRiposteScale( pm->gent );
+			}
 			PM_SetAnim( pm, parts, anim, setflags, saberMoveData[newMove].blendTime );
 			pm_saberAnimBoost = 1.0f;
 		}
@@ -10058,7 +10065,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		 //slowed to fit, above). A telegraphed heavy attack is held at full draw (the anim stops on its
 		 //last frame) and lasts longest.
 			extern cvar_t *g_saberHeavyWindup;
-			const int minMs = heavyWindup ? g_saberHeavyWindup->integer : WP_SaberWindup( pm->ps->saberAnimLevel );
+			const int minMs = (int)( ( heavyWindup ? g_saberHeavyWindup->integer : WP_SaberWindup( pm->ps->saberAnimLevel ) ) * WP_SaberRiposteScale( pm->gent ) );
 			if ( pm->ps->torsoAnimTimer < minMs )
 			{
 				if ( parts == SETANIM_BOTH && pm->ps->legsAnimTimer == pm->ps->torsoAnimTimer )
@@ -10883,6 +10890,8 @@ void PM_SaberLockBreak( gentity_t *gent, gentity_t *genemy, saberLockResult_t re
 			{
 				TIMER_Set( genemy, "attackDelay", g_saberOpenLong->integer );
 			}
+			extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause );
+			WP_SaberFreeOpener( pm->gent, genemy, "lock won" );
 		}
 		if ( Q_irand( 0, 1 ) )
 		{
