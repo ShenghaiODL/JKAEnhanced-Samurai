@@ -5859,6 +5859,47 @@ Saber rules: you just opened someone (their "riposteFrom" runs) and click attack
 That drops your guard for the riposte swing instead of being a parry tap, so you needn't let go of
 block first. Once that swing ends, the held block answers again.
 */
+/*
+G_RiposteEarlyClick
+
+Saber rules: an attack click up to 100 ms before you can act again (still in your own parry or
+bounce anim after opening someone) is held, and the riposte starts the moment you're free.
+*/
+extern int WP_SaberRiposteFreeAt( gentity_t *opener );
+static void G_RiposteEarlyClick( gentity_t *ent, usercmd_t *ucmd )
+{
+	static int s_clickAt = 0;	//0 = no click held
+	playerState_t *ps = &ent->client->ps;
+	const int freeAt = WP_SaberRiposteFreeAt( ent );
+	if ( !WP_SaberRules() || ps->weapon != WP_SABER || ps->saberInFlight || !freeAt )
+	{//(riposteFrom is cleared when the riposte starts)
+		s_clickAt = 0;
+		return;
+	}
+	if ( (ucmd->buttons&BUTTON_ATTACK) && !(ent->client->buttons&BUTTON_ATTACK)
+		&& level.time < freeAt && freeAt - level.time <= 100 )
+	{
+		s_clickAt = level.time;
+		if ( d_saberCombat->integer )
+		{
+			gi.Printf( "[%d] riposte: early click held for %d ms\n", level.time, freeAt - level.time );
+		}
+	}
+	if ( !s_clickAt )
+	{
+		return;
+	}
+	if ( level.time < s_clickAt || level.time > freeAt + 200 )
+	{//(a load, or it never started)
+		s_clickAt = 0;
+		return;
+	}
+	if ( level.time >= freeAt )
+	{
+		ucmd->buttons |= BUTTON_ATTACK;
+	}
+}
+
 static void G_RiposteOutOfBlock( gentity_t *ent, usercmd_t *ucmd )
 {
 	static qboolean	s_drop = qfalse;
@@ -5925,6 +5966,7 @@ void ClientThink( int clientNum, usercmd_t *ucmd ) {
 		}
 		if ( clientNum == 0 && ent->client )
 		{
+			G_RiposteEarlyClick( ent, ucmd );
 			G_RiposteOutOfBlock( ent, ucmd );
 		}
 		if ( ent->client->ps.viewEntity > 0 && ent->client->ps.viewEntity < ENTITYNUM_WORLD )

@@ -2116,12 +2116,12 @@ void WP_SaberSetOpen( gentity_t *ent, int ms )
 extern qboolean PM_KickingAnim( int anim );
 extern cvar_t *g_saberRiposteWindow;
 extern cvar_t *g_saberRiposteSpeed;
-extern cvar_t *g_saberRiposteOpenCap;
+extern cvar_t *g_saberRiposteKillWindow;
 
-//who each opener last opened, and when. A marked riposte keeps that fighter Open until the swing
-//is done (capped), so the riposte can't arrive after the opening is over. Statics: no save change.
+//who each opener last opened, and when they could act again. A riposte that starts within
+//g_saberRiposteKillWindow of that keeps the fighter Open until the swing is done. Statics: no save change.
 static int s_ripVictim[MAX_GENTITIES];	//victim's number + 1 (0 = none)
-static int s_ripOpenAt[MAX_GENTITIES];
+static int s_ripFreeAt[MAX_GENTITIES];	//when the opener could act again
 static int s_ripHeldTo[MAX_GENTITIES];	//when the Open the riposte holds ends (0 = not holding)
 
 static gentity_t *WP_SaberRiposteVictim( gentity_t *opener )
@@ -2131,27 +2131,44 @@ static gentity_t *WP_SaberRiposteVictim( gentity_t *opener )
 	return ( victim && victim->inuse && victim->client && victim->health > 0 ) ? victim : NULL;
 }
 
-//the riposte started: keep its target Open up to the cap
+//when this opener could act again after opening someone (0 = no riposte pending)
+int WP_SaberRiposteFreeAt( gentity_t *opener )
+{
+	return ( opener && TIMER_Exists( opener, "riposteFrom" ) ) ? s_ripFreeAt[opener->s.number] : 0;
+}
+
+//the riposte started: in time, its target stays Open until the swing is done (released then)
 static void WP_SaberRiposteHold( gentity_t *opener )
 {
 	const int n = opener->s.number;
 	s_ripHeldTo[n] = 0;
 	gentity_t *victim = WP_SaberRiposteVictim( opener );
-	if ( !victim || WP_SaberOpenTime( victim ) <= 0 )
-	{//(already recovered: the riposte came too late)
-		return;
-	}
-	const int cap = g_saberRiposteOpenCap ? g_saberRiposteOpenCap->integer : 1200;
-	const int left = s_ripOpenAt[n] + cap - level.time;
-	if ( left <= WP_SaberOpenTime( victim ) )
+	if ( !victim )
 	{
 		return;
 	}
-	WP_SaberSetOpen( victim, left );	//(re-plays the Open pose with the longer time)
+	const char *oName = opener->NPC_type ? opener->NPC_type : "player";
+	const char *vName = victim->NPC_type ? victim->NPC_type : "player";
+	const int late = Q_max( 0, level.time - s_ripFreeAt[n] );
+	const int window = g_saberRiposteKillWindow ? g_saberRiposteKillWindow->integer : 100;
+	if ( late > window )
+	{//too slow: they get only the Open they already had
+		if ( d_saberCombat->integer )
+		{
+			gi.Printf( "[%d] riposte too late: %d ms after %s could act (window %d)\n", level.time, late, oName, window );
+		}
+		return;
+	}
+	const int hold = 1500;	//(the riposteSwing mark's length; the release ends it sooner)
+	if ( WP_SaberOpenTime( victim ) <= 0 || hold <= WP_SaberOpenTime( victim ) )
+	{
+		return;
+	}
+	WP_SaberSetOpen( victim, hold );	//(re-plays the Open pose with the longer time)
 	s_ripHeldTo[n] = TIMER_Get( victim, "parryStaggered" );
 	if ( d_saberCombat->integer )
 	{
-		gi.Printf( "[%d] riposte holds %s Open for %d ms\n", level.time, victim->NPC_type ? victim->NPC_type : "player", left );
+		gi.Printf( "[%d] riposte in time (%d ms after %s could act): %s held Open until the swing ends\n", level.time, late, oName, vName );
 	}
 }
 
@@ -2217,7 +2234,7 @@ void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause
 	const char *vName = ( victim && victim->NPC_type ) ? victim->NPC_type : "player";
 	const int window = g_saberRiposteWindow ? g_saberRiposteWindow->integer : 500;
 	s_ripVictim[opener->s.number] = victim ? victim->s.number + 1 : 0;
-	s_ripOpenAt[opener->s.number] = level.time;
+	s_ripFreeAt[opener->s.number] = level.time;
 	s_ripHeldTo[opener->s.number] = 0;
 	//free at once only from a plain move: not a live strike, and the torso is playing that move's own anim
 	//(a kick, a lock-win anim or a push gesture is not cut)
@@ -2244,6 +2261,7 @@ void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause
 	//the riposte window starts when they can act
 	const int wait = Q_max( Q_max( ps->torsoAnimTimer, ps->weaponTime ), 0 );
 	TIMER_Set( opener, "riposteFrom", window + wait );
+	s_ripFreeAt[opener->s.number] = level.time + wait;
 	if ( d_saberCombat->integer )
 	{
 		gi.Printf( "[%d] OPENED %s by %s (%s): riposte after %s's anim\n", level.time, vName, oName, cause, oName );
@@ -2265,6 +2283,7 @@ void WP_SaberFreeOpenerThink( gentity_t *ent )
 		if ( !PM_InKnockDown( ps ) && ps->saberLockTime <= level.time )
 		{
 			WP_SaberClearToReady( ps );
+			s_ripFreeAt[ent->s.number] = level.time;
 			if ( d_saberCombat->integer )
 			{
 				const char *n = ent->NPC_type ? ent->NPC_type : "player";
