@@ -4303,6 +4303,40 @@ int Jedi_PhraseState( const gentity_t *npc )
 	return 0;
 }
 
+//saber rules, for Jedi_DuelBand: is this NPC about to attack (or attacking)? If not, it waits at
+//the edge of reach instead of standing inside it.
+qboolean Jedi_PressingNow( gentity_t *npc )
+{
+	const int n = npc->s.number;
+	if ( Jedi_PhraseState( npc ) == 2 )
+	{
+		return qtrue;
+	}
+	if ( npc->enemy && WP_SaberOpenTime( npc->enemy ) > 0 )
+	{//an Open enemy gets cut at once
+		return qtrue;
+	}
+	switch ( npc->NPC->duelRole )
+	{
+	case JT_DEFEND:
+	case JT_KEEP_DISTANCE:
+	case JT_RECOVER:
+	case JT_TAUNT:
+		return qfalse;
+	default:
+		break;
+	}
+	if ( !TIMER_Done( npc, "attackDelay" ) || AI_JediNoSeat( npc ) )
+	{
+		return qfalse;
+	}
+	if ( s_phraseGap[n] > level.time && s_phraseGap[n] - level.time < 10000 )
+	{//still between phrases
+		return qfalse;
+	}
+	return qtrue;
+}
+
 //why the phrase under way began (for the handover log)
 const char *Jedi_PhraseWhy( const gentity_t *npc )
 {
@@ -6866,6 +6900,26 @@ reason the player can see (JT_RECOVER: hurt or out of Force; JT_KEEP_DISTANCE: w
 in a group) keep their own spacing. Runs last, so it has the final say on this think's movement.
 enemy_dist is measured from the blade's reach: 0 is the edge of striking range.
 */
+//d_aiLog: the standoff's movement, once per change (1 steps back, 2 holds the edge, 3 walks in)
+static void Jedi_StandoffLog( int state, float enemy_dist )
+{
+	static int s_state[MAX_GENTITIES];
+	static int s_time[MAX_GENTITIES];
+	const int n = NPC->s.number;
+	const qboolean fresh = (qboolean)( s_state[n] == state && level.time >= s_time[n] && level.time - s_time[n] < 1000 );
+	s_time[n] = level.time;
+	if ( fresh )
+	{
+		return;
+	}
+	s_state[n] = state;
+	if ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) )
+	{
+		static const char *what[] = { "", "steps back to the edge", "holds the edge", "walks in" };
+		gi.Printf( "[%d] JEDI %s (%d): standoff: %s (dist %.0f)\n", level.time, NPC->NPC_type, n, what[state], enemy_dist );
+	}
+}
+
 static void Jedi_DuelBand( int tactic, float enemy_dist )
 {
 	if ( !WP_SaberRules() || !NPC->enemy || !NPC->enemy->client )
@@ -6910,21 +6964,39 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	{//guarding their swings: give ground
 		ucmd.forwardmove = -127;
 	}
-	else if ( enemy_dist > 0.0f )
-	{//out of reach: walk in (unless a designer has told them to hold their spot).
-	 //(This was 16, but an attack only starts at 0 or less: between the two they stood and never swung.)
+	else if ( Jedi_PressingNow( NPC ) )
+	{//about to attack: close to striking range
+		if ( enemy_dist > 0.0f )
+		{//out of reach: walk in (unless a designer has told them to hold their spot).
+		 //(This was 16, but an attack only starts at 0 or less: between the two they stood and never swung.)
+			if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
+			{
+				ucmd.forwardmove = 127;
+			}
+			Jedi_StandoffLog( 3, enemy_dist );
+		}
+		else if ( enemy_dist < -24.0f )
+		{//crowded
+			ucmd.forwardmove = -127;
+		}
+	}
+	else if ( enemy_dist < 16.0f )
+	{//standoff: not attacking yet, so don't stand inside their reach
+		ucmd.forwardmove = -127;
+		Jedi_StandoffLog( 1, enemy_dist );
+	}
+	else if ( enemy_dist > 32.0f )
+	{//standoff: come back to the edge
 		if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
 		{
 			ucmd.forwardmove = 127;
 		}
-	}
-	else if ( enemy_dist < -24.0f )
-	{//crowded
-		ucmd.forwardmove = -127;
+		Jedi_StandoffLog( 3, enemy_dist );
 	}
 	else if ( !PM_SaberInAttack( ps->saberMove ) && !PM_SaberInStart( ps->saberMove )
 		&& WP_SaberSwingRunTime( NPC->enemy ) < 0 && WP_SaberOpenTime( NPC ) <= 0 )
-	{//between exchanges: a slow side-step one way, a pause, then the other
+	{//standoff at the edge of reach: a slow side-step one way, a pause, then the other
+		Jedi_StandoffLog( 2, enemy_dist );
 		const int beat = ( level.time + NPC->s.number * 700 ) % 5000;
 		if ( beat < 1200 )
 		{
