@@ -4278,6 +4278,7 @@ static int	s_chargeStage[MAX_GENTITIES];
 static int	s_chargeUntil[MAX_GENTITIES];		//end of the shout, or of the run
 static int	s_chargeNext[MAX_GENTITIES];		//no new charge before this
 static int	s_chargeCount[MAX_GENTITIES];
+static int	s_chargeThink[MAX_GENTITIES];		//last time Jedi_ChargeThink ran for it
 
 //a trade clash (wp_saber.cpp) ends the NPC's phrase: both blades bounce, nobody keeps the initiative
 void Jedi_PhraseBreak( gentity_t *npc )
@@ -4345,6 +4346,15 @@ int Jedi_ChargeStage( const gentity_t *npc )
 	{//stale (a load)
 		s_chargeStage[n] = 0;
 	}
+	else if ( s_chargeStage[n] && ( level.time - s_chargeThink[n] > 300 || s_chargeThink[n] > level.time ) )
+	{//something else ran this NPC's think (pain, a jump, pathing round something): the charge is off
+		s_chargeStage[n] = 0;
+		s_chargeNext[n] = level.time + 4000 + ( n % 5 ) * 1000;
+		if ( Jedi_ChargeLogOn( n ) )
+		{
+			gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): CHARGE - broken: interrupted\n", level.time, npc->NPC_type, n );
+		}
+	}
 	return s_chargeStage[n];
 }
 
@@ -4395,6 +4405,10 @@ qboolean AI_JediChargeReady( gentity_t *npc, float rawDist, const char **why )
 	{
 		return qfalse;
 	}
+	if ( npc != NPC || !Jedi_ClearPathToSpot( npc->enemy->currentOrigin, npc->enemy->s.number ) )
+	{//nothing in the way of the run
+		return qfalse;
+	}
 	if ( PM_InKnockDown( ps ) || WP_SaberOpenTime( npc ) > 0 || (ps->eFlags&EF_FORCE_GRIPPED)
 		|| (ps->forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN))) )
 	{
@@ -4409,6 +4423,11 @@ void Jedi_ChargeStart( gentity_t *npc )
 	const int n = npc->s.number;
 	s_chargeStage[n] = 1;
 	s_chargeUntil[n] = level.time + 600;
+	s_chargeThink[n] = level.time;
+	if ( npc->NPC )
+	{//the shout is the tell: other combat talk mustn't swallow it (SCF_NO_COMBAT_TALK still does)
+		npc->NPC->blockedSpeechDebounceTime = 0;
+	}
 	G_AddVoiceEvent( npc, EV_ANGER1 + ( s_chargeCount[n] % 3 ), 600 );
 	s_chargeCount[n]++;
 	if ( Jedi_ChargeLogOn( n ) )
@@ -4419,7 +4438,7 @@ void Jedi_ChargeStart( gentity_t *npc )
 }
 
 //runs after Jedi_DuelBand, so it has the final say on movement while charging
-static void Jedi_ChargeThink( void )
+static void Jedi_ChargeThink( float enemy_dist )
 {
 	const int n = NPC->s.number;
 	const int stage = Jedi_ChargeStage( NPC );
@@ -4427,6 +4446,7 @@ static void Jedi_ChargeThink( void )
 	{
 		return;
 	}
+	s_chargeThink[n] = level.time;
 	playerState_t *ps = &NPC->client->ps;
 	const char *broken = NULL;
 	if ( NPC->health <= 0 || !NPC->enemy || !NPC->enemy->client || NPC->enemy->health <= 0 )
@@ -4436,6 +4456,14 @@ static void Jedi_ChargeThink( void )
 	else if ( PM_InKnockDown( ps ) || (ps->pm_flags&PMF_TIME_KNOCKBACK) )
 	{
 		broken = "knocked back";
+	}
+	else if ( ps->torsoAnim == BOTH_RESISTPUSH || ps->legsAnim == BOTH_RESISTPUSH || NPC->forcePushTime > level.time )
+	{//(a boss resisting a push takes no knockback, but the push still stops the charge)
+		broken = "pushed";
+	}
+	else if ( stage == 1 && enemy_dist <= 32.0f )
+	{
+		broken = "you closed in";
 	}
 	else if ( WP_SaberOpenTime( NPC ) > 0 )
 	{
@@ -4451,11 +4479,16 @@ static void Jedi_ChargeThink( void )
 	}
 	else if ( stage == 2 && level.time > s_chargeUntil[n] )
 	{
-		broken = "never reached you";
+		broken = enemy_dist <= 0.0f ? "reached you but couldn't swing (you were swinging, or he had to wait)" : "never reached you";
 	}
 	if ( broken )
 	{
 		Jedi_ChargeEnd( NPC, va( "broken: %s", broken ) );
+		return;
+	}
+	if ( stage == 2 && enemy_dist <= 0.0f )
+	{//in reach: the swing starts in Jedi_PhraseThink, and the duel band has the say on movement again
+	 //(no running on into your body while the swing waits)
 		return;
 	}
 	NPC_FaceEnemy( qtrue );
@@ -4478,7 +4511,7 @@ static void Jedi_ChargeThink( void )
 		}
 		return;
 	}
-	//the run: flat out, straight at you; the swing starts in reach (Jedi_PhraseThink)
+	//the run: flat out, straight at you
 	ucmd.forwardmove = 127;
 	ucmd.buttons &= ~BUTTON_WALKING;
 }
@@ -7244,9 +7277,16 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	{//pressing in with the phrase
 		ucmd.forwardmove = 127;
 	}
-	else if ( phrase == 0 && theySwing && enemy_dist < 8.0f && WP_SaberOpenTime( NPC ) <= 0 )
-	{//guarding their swings: give ground
-		ucmd.forwardmove = -127;
+	else if ( phrase == 0 && theySwing && WP_SaberOpenTime( NPC ) <= 0 )
+	{//guarding their swings: give a little ground but stay in reach to parry (no standoff here)
+		if ( enemy_dist < 8.0f )
+		{
+			ucmd.forwardmove = -127;
+		}
+		else if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
+		{
+			ucmd.forwardmove = 127;
+		}
 	}
 	else if ( Jedi_PressingNow( NPC ) )
 	{//about to attack: close to striking range
@@ -7471,7 +7511,7 @@ static void Jedi_Combat( void )
 	Jedi_TimersApply();
 	//JKEnhanced saber rules: in an exchange, hold the distance band (no hops or back-offs)
 	Jedi_DuelBand( jediTactic, enemy_dist );
-	Jedi_ChargeThink();
+	Jedi_ChargeThink( enemy_dist );
 
 	if ( TIMER_Done( NPC, "allyJediDelay" ) )
 	{
