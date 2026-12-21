@@ -6219,6 +6219,13 @@ follow-through, guard, phrase.
 Pmove takes the swing named in g_saberPhraseNext when it picks this NPC's attack.
 Returns qtrue while attacking.
 */
+//the hold at the edge between phrases: 1200 ms for grunts down to 800 for masters
+//(was 1200 - 150 * skill: 450 ms for Tavion, so she was walking in almost all the time)
+static int Jedi_PhraseGapMs( int skill )
+{
+	return 1300 - 100 * skill;
+}
+
 static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 {
 	static const int answerAfter[5] = { 3, 3, 2, 2, 1 };
@@ -6247,7 +6254,7 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 	{//opened (perfect parry, guard collapse, kick): the attack is the enemy's now. No new phrase the
 	 //moment it wears off - before, a perfect-parried Reborn was swinging again 300 ms later, and it
 	 //looked as if the parry had done nothing
-		const int gap = level.time + WP_SaberOpenTime( NPC ) + 1200 - 150 * skill;
+		const int gap = level.time + WP_SaberOpenTime( NPC ) + Jedi_PhraseGapMs( skill );
 		if ( s_phraseGap[n] < gap || s_phraseGap[n] - level.time >= 10000 )
 		{
 			s_phraseGap[n] = gap;
@@ -6277,7 +6284,7 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 			//the opening, made visible: hold the end of this swing, blade out wide, before it comes back
 			WP_SaberFollowThrough( NPC, left, recover );
 			s_followHold[n] = recover;
-			s_phraseGap[n] = s_noGuardUntil[n] + 1200 - 150 * skill + ( TIMER_Done( NPC, "woundArm" ) ? 0 : 300 );
+			s_phraseGap[n] = s_noGuardUntil[n] + Jedi_PhraseGapMs( skill ) + ( TIMER_Done( NPC, "woundArm" ) ? 0 : 300 );
 			s_phraseLen[n] = 0;
 			g_saberPhraseNext[n] = LS_NONE;
 			return inAttack;
