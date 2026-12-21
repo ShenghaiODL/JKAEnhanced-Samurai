@@ -4519,8 +4519,8 @@ static void Jedi_ChargeThink( float enemy_dist )
 qboolean Jedi_PressingNow( gentity_t *npc )
 {
 	const int n = npc->s.number;
-	if ( Jedi_PhraseState( npc ) == 2 )
-	{
+	if ( Jedi_PhraseState( npc ) == 2 || Jedi_ChargeStage( npc ) == 2 )
+	{//attacking, or the charge's run (its swing skips the waits)
 		return qtrue;
 	}
 	if ( npc->enemy && WP_SaberOpenTime( npc->enemy ) > 0 )
@@ -7278,12 +7278,13 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		ucmd.forwardmove = 127;
 	}
 	else if ( phrase == 0 && theySwing && WP_SaberOpenTime( NPC ) <= 0 )
-	{//guarding their swings: give a little ground but stay in reach to parry (no standoff here)
+	{//guarding their swings: give a little ground, then hold to parry (no standoff here). Walks in
+	 //only well clear of 8, so it doesn't flip back and forth at the line; never right after a break-off.
 		if ( enemy_dist < 8.0f )
 		{
 			ucmd.forwardmove = -127;
 		}
-		else if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
+		else if ( enemy_dist > 24.0f && !Jedi_BrokeOff( NPC ) && (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
 		{
 			ucmd.forwardmove = 127;
 		}

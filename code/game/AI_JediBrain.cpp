@@ -1001,8 +1001,14 @@ int AI_JediTactic( gentity_t *npc, float enemyDist )
 	const char		*fwhy = "";
 	int				role = JT_PRESS;
 	const char		*choice = NULL;
-	switch ( sit )
+	switch ( Jedi_ChargeStage( npc ) ? -1 : sit )
 	{
+	case -1:
+		//mid-charge (AI_Jedi.cpp): the charge holds the tactic until it swings or is broken off,
+		//so no Force pick or throw lands in the middle of the run
+		role = JT_PRESS;
+		choice = "charging";
+		break;
 	case SIT_SPENT:
 		role = JT_RECOVER;
 		break;
