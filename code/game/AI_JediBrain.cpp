@@ -1092,6 +1092,12 @@ int AI_JediTactic( gentity_t *npc, float enemyDist )
 				role = JT_KEEP_DISTANCE;
 				choice = tier >= NT_BREAKING ? "losing nerve" : "someone else has the lead";
 			}
+			else if ( !second && !coming && AI_JediChargeReady( npc, Distance( npc->currentOrigin, enemy->currentOrigin ), &fwhy ) )
+			{//the charge: a shout, then a run in with one swing (AI_Jedi.cpp)
+				role = JT_PRESS;
+				choice = va( "charge - %s", fwhy );
+				Jedi_ChargeStart( npc );
+			}
 			else
 			{
 				role = JT_PRESS;//walks in

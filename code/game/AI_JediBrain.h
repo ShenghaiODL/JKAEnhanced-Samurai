@@ -31,6 +31,10 @@ const char	*AI_JediTacticName( int tactic );
 gentity_t	*AI_JediPressLead( const gentity_t *target );
 // the lead and the second blade are both taken on its enemy: it may not start a phrase (saber rules)
 qboolean	AI_JediNoSeat( const gentity_t *npc );
+// the charge (AI_Jedi.cpp): ready to charge from this far (raw distance), start it, and its stage (0 none, 1 shout, 2 run)
+qboolean	AI_JediChargeReady( gentity_t *npc, float rawDist, const char **why );
+void		Jedi_ChargeStart( gentity_t *npc );
+int			Jedi_ChargeStage( const gentity_t *npc );
 
 // JKEnhanced saber rules: Force by situation. Each power fires only when its moment is there.
 enum
