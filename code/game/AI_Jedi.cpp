@@ -7255,6 +7255,15 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	{
 		return;
 	}
+	if ( (ps->forcePowersActive&(1<<FP_LIGHTNING)) && !TIMER_Done( NPC, "holdLightning" ) && enemy_dist <= 48.0f )
+	{//they walked into sword reach mid-cast: stop and fight with the blade (planted, she was a free cut)
+		TIMER_Set( NPC, "holdLightning", -level.time );
+		TIMER_Set( NPC, "jediLightningGuard", 0 );
+		TIMER_Set( NPC, "attackDelay", 0 );
+		ps->weaponTime = 0;
+		WP_ForcePowerStop( NPC, FP_LIGHTNING );
+		AI_JediForceLog( NPC, "FORCE lightning stopped - you closed in" );
+	}
 	if ( (ps->forcePowersActive&(1<<FP_LIGHTNING)) && !TIMER_Done( NPC, "holdLightning" ) )
 	{//casting lightning: stand still and cast, then walk in (the chase used to walk her at you mid-cast)
 		ucmd.upmove = 0;
