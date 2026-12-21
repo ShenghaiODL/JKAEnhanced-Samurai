@@ -1898,9 +1898,9 @@ static const saberStyleSheet_t s_defaultStyleSheet[SS_NUM_SABER_STYLES] =
 	{	16,		260,	-1,		BOTH_H6_S6_T_,	BOTH_STAND1,	200,	450,	2,		3, { 4, 3, 3 },		// SS_DUAL: many light hits, follows a riposte up best
 		{ PH( L2R, R2L, L2R, R2L ), PH( TL2BR, TR2BL, T2B, T2B ), PH( BR2TL, BL2TR, R2L, T2B ) },
 		0.25f,	300,	1.0f,	1.2f,	0.9f,	150,	3,		500 },
-	{	18,		280,	-1,		BOTH_H7_S7_T_,	BOTH_STAND1,	300,	500,	2,		3, { 3, 4, 2 },		// SS_STAFF
+	{	22,		280,	-1,		BOTH_H7_S7_T_,	BOTH_STAND1,	200,	500,	2,		3, { 3, 4, 2 },		// SS_STAFF: quick pressure, small cuts, short blades
 		{ PH( R2L, L2R, T2B, T2B ), PH( TL2BR, BR2TL, TR2BL, BL2TR ), PH( T2B, R2L, T2B, T2B ) },
-		0.35f,	400,	1.0f,	1.0f,	1.3f,	0 },
+		0.20f,	300,	1.0f,	1.0f,	1.3f,	0 },
 };
 #undef PH
 static saberStyleSheet_t	s_styleSheet[SS_NUM_SABER_STYLES];
