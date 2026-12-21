@@ -260,6 +260,12 @@ extern void WP_SaberSetOpen( gentity_t *ent, int ms );
 extern int WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen (x the style's openMult) + the opener is freed with a riposte; returns the ms
 extern int WP_SaberSwingSide( int saberMove );	// start quadrant + 1, 0 if not a directional swing
 extern const char *WP_SaberSwingSideName( int side );	// "upper left" etc., attacker's view
+enum { SWING_FLANK_CENTRE = 0, SWING_FLANK_RIGHT = 1, SWING_FLANK_LEFT = 2 };	// defender's view
+extern int WP_SaberSwingFlank( int saberMove );
+extern const char *WP_SaberFlankName( int flank );	// "your right" / "your left" / "the centre"
+extern int WP_SaberFlankGuardedAt( const gentity_t *attacker, const gentity_t *defender, int flank );	// level.time, 0 = never
+extern int WP_SaberThisSwingTime( const gentity_t *ent, int *flank );	// ms since the swing on its way began, -1 = none
+extern int WP_SaberLastParryFlank( const gentity_t *defender, int *parryTime );	// -1 = none
 extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );	// a repeat of the last swing's side, within g_saberReadMemory
 extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause, qboolean noCut = qfalse );	// the opener half of OpenBy
 extern void WP_SaberFreeOpenerThink( gentity_t *ent );	// frees an opener out of its bounce
@@ -271,6 +277,8 @@ extern int WP_SaberStopsTaken( gentity_t *ent );				// swings this fighter's gua
 extern void WP_SaberGuardCost( gentity_t *ent, gentity_t *attacker, int cost );	// Force off a guard (0 Force: it collapses, Open long)
 extern int WP_SaberLockPush( gentity_t *ent );					// one saber-lock tap: pays Force, returns how far it pushes
 extern void WP_SaberStopsClear( gentity_t *ent );
+extern int WP_SaberOwnStopsInPhrase( const gentity_t *attacker );	// this attacker's swings stopped since the clear
+extern void WP_SaberOwnStopsClear( gentity_t *attacker );
 extern void WP_SaberFollowThrough( gentity_t *ent, int left, int holdMs );	// hold the end of a swing: the opening after an NPC phrase
 extern qboolean WP_SaberInFollowThrough( const gentity_t *ent );
 extern void WP_SaberFollowThroughClear( gentity_t *ent );

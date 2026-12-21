@@ -1001,8 +1001,14 @@ int AI_JediTactic( gentity_t *npc, float enemyDist )
 	const char		*fwhy = "";
 	int				role = JT_PRESS;
 	const char		*choice = NULL;
-	switch ( sit )
+	switch ( Jedi_ChargeStage( npc ) ? -1 : sit )
 	{
+	case -1:
+		//mid-charge (AI_Jedi.cpp): the charge holds the tactic until it swings or is broken off,
+		//so no Force pick or throw lands in the middle of the run
+		role = JT_PRESS;
+		choice = "charging";
+		break;
 	case SIT_SPENT:
 		role = JT_RECOVER;
 		break;
@@ -1091,6 +1097,12 @@ int AI_JediTactic( gentity_t *npc, float enemyDist )
 			{
 				role = JT_KEEP_DISTANCE;
 				choice = tier >= NT_BREAKING ? "losing nerve" : "someone else has the lead";
+			}
+			else if ( !second && !coming && AI_JediChargeReady( npc, Distance( npc->currentOrigin, enemy->currentOrigin ), &fwhy ) )
+			{//the charge: a shout, then a run in with one swing (AI_Jedi.cpp)
+				role = JT_PRESS;
+				choice = va( "charge - %s", fwhy );
+				Jedi_ChargeStart( npc );
 			}
 			else
 			{

@@ -2562,6 +2562,10 @@ static int s_swingId[MAX_GENTITIES];
 static int s_swingLastMove[MAX_GENTITIES];
 static int s_swingLastTimer[MAX_GENTITIES];
 static int s_strikeTime[MAX_GENTITIES];//last time each fighter was in a strike
+//the side the swing on its way comes at (WP_SaberSwingFlank), and since when: a wind-up or turn
+//toward a new side starts a new one. 0 = not swinging. For an NPC guard's side memory.
+static int s_flankNow[MAX_GENTITIES];
+static int s_flankSince[MAX_GENTITIES];
 
 static void WP_SaberTrackSwingRun( gentity_t *self )
 {
@@ -2575,6 +2579,19 @@ static void WP_SaberTrackSwingRun( gentity_t *self )
 	if ( inAttack )
 	{
 		s_strikeTime[n] = level.time;
+	}
+	if ( inAttack || PM_SaberInStart( ps->saberMove ) || PM_SaberInTransition( ps->saberMove ) )
+	{
+		const int flank = WP_SaberSwingFlank( ps->saberMove );
+		if ( !s_flankSince[n] || s_flankSince[n] > level.time || flank != s_flankNow[n] )
+		{
+			s_flankNow[n] = flank;
+			s_flankSince[n] = level.time;
+		}
+	}
+	else
+	{
+		s_flankSince[n] = 0;
 	}
 	s_swingLastMove[n] = inAttack ? ps->saberMove : LS_NONE;
 	s_swingLastTimer[n] = ps->torsoAnimTimer;
@@ -2618,6 +2635,26 @@ int WP_SaberSwingRunTime( const gentity_t *ent )
 	return ( start && start <= level.time ) ? level.time - start : -1;
 }
 
+//ms since the swing on its way began (its wind-up or the turn into it included), -1 if not swinging;
+//*flank = the side it comes at
+int WP_SaberThisSwingTime( const gentity_t *ent, int *flank )
+{
+	if ( !ent || ent->s.number < 0 || ent->s.number >= MAX_GENTITIES )
+	{
+		return -1;
+	}
+	const int since = s_flankSince[ent->s.number];
+	if ( !since || since > level.time )
+	{
+		return -1;
+	}
+	if ( flank )
+	{
+		*flank = s_flankNow[ent->s.number];
+	}
+	return level.time - since;
+}
+
 //swings in a row a fighter's guard has stopped (lapses after 3 s without one). An NPC that has
 //taken enough answers with an attack of its own; that replaces the old "they read you" knockaway.
 static int s_stopsTaken[MAX_GENTITIES];
@@ -2631,6 +2668,23 @@ int WP_SaberStopsTaken( gentity_t *ent )
 	}
 	const int n = ent->s.number;
 	return ( level.time >= s_stopsTime[n] && level.time - s_stopsTime[n] <= 3000 ) ? s_stopsTaken[n] : 0;
+}
+
+//how many of this attacker's swings a guard has stopped since WP_SaberOwnStopsClear (once per swing,
+//plain stops and perfect parries alike). An NPC clears it at the start of each burst.
+static int s_ownStops[MAX_GENTITIES];
+
+int WP_SaberOwnStopsInPhrase( const gentity_t *attacker )
+{
+	return ( attacker && attacker->s.number >= 0 && attacker->s.number < MAX_GENTITIES ) ? s_ownStops[attacker->s.number] : 0;
+}
+
+void WP_SaberOwnStopsClear( gentity_t *attacker )
+{
+	if ( attacker && attacker->s.number >= 0 && attacker->s.number < MAX_GENTITIES )
+	{
+		s_ownStops[attacker->s.number] = 0;
+	}
 }
 
 void WP_SaberStopsClear( gentity_t *ent )
@@ -2884,6 +2938,103 @@ int WP_SaberSwingSide( int saberMove )
 	return ( quad >= Q_BR && quad <= Q_B ) ? quad + 1 : 0;
 }
 
+/*
+WP_SaberSwingFlank (saber rules, NPC duel rhythm)
+
+Which side of the defender a swing comes at. Quadrants are the attacker's own, so a swing that
+starts at the attacker's left (TL, L, BL) comes at the defender's right. T2B, stabs and anything
+non-directional are the centre.
+*/
+int WP_SaberSwingFlank( int saberMove )
+{
+	int quad;
+	if ( saberMove >= LS_A_TL2BR && saberMove <= LS_A_T2B )
+	{
+		quad = saberMoveData[saberMove].startQuad;
+	}
+	else if ( saberMove >= 0 && saberMove < LS_MOVE_MAX && ( PM_SaberInStart( saberMove ) || PM_SaberInTransition( saberMove ) ) )
+	{//a wind-up or a turn into the next swing: where it ends is where that swing starts
+		quad = saberMoveData[saberMove].endQuad;
+	}
+	else
+	{
+		return SWING_FLANK_CENTRE;
+	}
+	switch ( quad )
+	{
+	case Q_TL:
+	case Q_L:
+	case Q_BL:
+		return SWING_FLANK_RIGHT;
+	case Q_TR:
+	case Q_R:
+	case Q_BR:
+		return SWING_FLANK_LEFT;
+	default:
+		return SWING_FLANK_CENTRE;
+	}
+}
+
+const char *WP_SaberFlankName( int flank )
+{
+	switch ( flank )
+	{
+	case SWING_FLANK_RIGHT:	return "your right";
+	case SWING_FLANK_LEFT:	return "your left";
+	default:				return "the centre";
+	}
+}
+
+//when the defender's guard last stopped one of this attacker's swings on each flank (0 = never).
+//One defender per attacker: a new one starts the memory fresh.
+static int s_flankBy[MAX_GENTITIES];		//defender's entity number + 1
+static int s_flankAt[MAX_GENTITIES][3];
+
+int WP_SaberFlankGuardedAt( const gentity_t *attacker, const gentity_t *defender, int flank )
+{
+	if ( !attacker || !defender || flank < 0 || flank > 2 )
+	{
+		return 0;
+	}
+	const int a = attacker->s.number;
+	if ( a < 0 || a >= MAX_GENTITIES || s_flankBy[a] != defender->s.number + 1
+		|| s_flankAt[a][flank] > level.time )//(a load)
+	{
+		return 0;
+	}
+	return s_flankAt[a][flank];
+}
+
+//the side of the last swing this defender's guard stopped (from any attacker), and when; -1 = none
+int WP_SaberLastParryFlank( const gentity_t *defender, int *parryTime )
+{
+	if ( !defender || defender->s.number < 0 || defender->s.number >= MAX_GENTITIES )
+	{
+		return -1;
+	}
+	const int d = defender->s.number;
+	if ( !s_sideTime[d] || s_sideTime[d] > level.time )
+	{
+		return -1;
+	}
+	if ( parryTime )
+	{
+		*parryTime = s_sideTime[d];
+	}
+	return WP_SaberSwingFlank( s_sideMove[d] );
+}
+
+static void WP_SaberNoteFlankGuarded( const gentity_t *attacker, const gentity_t *defender, int saberMove )
+{
+	const int a = attacker->s.number;
+	if ( s_flankBy[a] != defender->s.number + 1 )
+	{
+		s_flankBy[a] = defender->s.number + 1;
+		s_flankAt[a][0] = s_flankAt[a][1] = s_flankAt[a][2] = 0;
+	}
+	s_flankAt[a][WP_SaberSwingFlank( saberMove )] = level.time;
+}
+
 //the start position by name, from the attacker's view (what the player sees on their own swing)
 const char *WP_SaberSwingSideName( int side )
 {
@@ -3027,6 +3178,8 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 			s_side[d] = sideNow;
 			s_sideMove[d] = ( aps->saberMove >= 0 && aps->saberMove < LS_MOVE_MAX ) ? aps->saberMove : 0;
 			s_sideTime[d] = level.time;
+			WP_SaberNoteFlankGuarded( attacker, defender, aps->saberMove );//(where an NPC's next burst opens)
+			s_ownStops[attacker->s.number]++;//(two stopped in one burst end it: Jedi_PhraseThink)
 		}
 	}
 

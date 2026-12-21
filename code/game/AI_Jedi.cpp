@@ -4272,6 +4272,13 @@ static int	s_phraseGap[MAX_GENTITIES];			//no new phrase before this
 static int	s_openGap[MAX_GENTITIES];			//opened: no answer off stopped swings before this
 static int	s_noGuardUntil[MAX_GENTITIES];		//following through on a phrase's last swing: the guard can't come up yet
 static int	s_phraseWhy[MAX_GENTITIES];			//why the phrase under way began: 0 own beat, 1 enemy Open, 2+ answer (2 + stops)
+static int	s_brokeOffUntil[MAX_GENTITIES];		//broke off a burst after two stopped swings: steps apart until then
+//the charge (skill 3+ or a boss): 0 none, 1 shout, 2 run. Not saved: a load just ends it.
+static int	s_chargeStage[MAX_GENTITIES];
+static int	s_chargeUntil[MAX_GENTITIES];		//end of the shout, or of the run
+static int	s_chargeNext[MAX_GENTITIES];		//no new charge before this
+static int	s_chargeCount[MAX_GENTITIES];
+static int	s_chargeThink[MAX_GENTITIES];		//last time Jedi_ChargeThink ran for it
 
 //a trade clash (wp_saber.cpp) ends the NPC's phrase: both blades bounce, nobody keeps the initiative
 void Jedi_PhraseBreak( gentity_t *npc )
@@ -4283,6 +4290,7 @@ void Jedi_PhraseBreak( gentity_t *npc )
 	const int n = npc->s.number;
 	s_phraseLen[n] = 0;
 	s_phraseGap[n] = level.time + 600;
+	WP_SaberOwnStopsClear( npc );
 	s_noGuardUntil[n] = 0;
 	g_saberPhraseNext[n] = LS_NONE;
 	npc->client->ps.saberMoveNext = LS_NONE;
@@ -4301,6 +4309,243 @@ int Jedi_PhraseState( const gentity_t *npc )
 		return 1;
 	}
 	return 0;
+}
+
+//saber rules, for Jedi_DuelBand: is this NPC about to attack (or attacking)? If not, it waits at
+//the edge of reach instead of standing inside it.
+//broke off a burst (two stopped swings): steps apart until back at the edge of reach or 1.5 s
+qboolean Jedi_BrokeOff( const gentity_t *npc )
+{
+	const int until = s_brokeOffUntil[npc->s.number];
+	return (qboolean)( until > level.time && until - level.time <= 1500 );
+}
+
+static void Jedi_BrokeOffClear( const gentity_t *npc )
+{
+	s_brokeOffUntil[npc->s.number] = 0;
+}
+
+/*
+The charge (JKEnhanced saber rules, NPC duel rhythm)
+
+A skilled NPC (blockSkill 3+) or a boss, 160-320 units out (about 4-8 m), stops and shouts for
+600 ms with its guard up - the tell - then runs straight in and ends with one swing, opened on the
+side you guarded least recently. 4-8 s between charges (fixed per NPC, no dice). Being knocked down
+or back, Open, gripped, or losing sight of you ends it. AI_JediTactic picks it (SIT_FAR); this file
+runs it.
+*/
+static qboolean Jedi_ChargeLogOn( int n )
+{
+	return (qboolean)( d_saberCombat->integer || ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) ) );
+}
+
+int Jedi_ChargeStage( const gentity_t *npc )
+{
+	const int n = npc->s.number;
+	if ( s_chargeStage[n] && ( s_chargeUntil[n] < level.time - 3000 || s_chargeUntil[n] - level.time > 3000 ) )
+	{//stale (a load)
+		s_chargeStage[n] = 0;
+	}
+	else if ( s_chargeStage[n] && ( level.time - s_chargeThink[n] > 300 || s_chargeThink[n] > level.time ) )
+	{//something else ran this NPC's think (pain, a jump, pathing round something): the charge is off
+		s_chargeStage[n] = 0;
+		s_chargeNext[n] = level.time + 4000 + ( n % 5 ) * 1000;
+		if ( Jedi_ChargeLogOn( n ) )
+		{
+			gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): CHARGE - broken: interrupted\n", level.time, npc->NPC_type, n );
+		}
+	}
+	return s_chargeStage[n];
+}
+
+static void Jedi_ChargeEnd( gentity_t *npc, const char *why )
+{
+	const int n = npc->s.number;
+	if ( !s_chargeStage[n] )
+	{
+		return;
+	}
+	s_chargeStage[n] = 0;
+	s_chargeNext[n] = level.time + 4000 + ( n % 5 ) * 1000;
+	if ( why && Jedi_ChargeLogOn( n ) )
+	{
+		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): CHARGE - %s\n", level.time, npc->NPC_type, n, why );
+	}
+}
+
+qboolean AI_JediChargeReady( gentity_t *npc, float rawDist, const char **why )
+{
+	const int n = npc->s.number;
+	if ( !WP_SaberRules() || Jedi_ChargeStage( npc ) || !npc->NPC || !npc->enemy || !npc->enemy->client )
+	{
+		return qfalse;
+	}
+	if ( s_chargeNext[n] > level.time && s_chargeNext[n] - level.time <= 10000 )
+	{
+		return qfalse;
+	}
+	const qboolean boss = (qboolean)( (npc->NPC->aiFlags&NPCAI_BOSS_CHARACTER) != 0 );
+	const int skill = AI_JediBlockSkill( npc );
+	if ( skill < 3 && !boss )
+	{
+		return qfalse;
+	}
+	if ( !(npc->NPC->scriptFlags&SCF_CHASE_ENEMIES) || (npc->NPC->scriptFlags&SCF_DONT_FIRE) )
+	{//a designer has them hold their spot
+		return qfalse;
+	}
+	playerState_t *ps = &npc->client->ps;
+	playerState_t *eps = &npc->enemy->client->ps;
+	if ( eps->weapon != WP_SABER || !eps->SaberActive() || eps->saberInFlight
+		|| ps->weapon != WP_SABER || ps->saberInFlight || ps->groundEntityNum == ENTITYNUM_NONE )
+	{
+		return qfalse;
+	}
+	if ( rawDist < 160.0f || rawDist > 320.0f || !G_ClearLOS( npc, npc->enemy ) )
+	{
+		return qfalse;
+	}
+	if ( npc != NPC || !Jedi_ClearPathToSpot( npc->enemy->currentOrigin, npc->enemy->s.number ) )
+	{//nothing in the way of the run
+		return qfalse;
+	}
+	if ( PM_InKnockDown( ps ) || WP_SaberOpenTime( npc ) > 0 || (ps->eFlags&EF_FORCE_GRIPPED)
+		|| (ps->forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN))) )
+	{
+		return qfalse;
+	}
+	*why = boss ? va( "boss, %.0f out", rawDist ) : va( "skill %d, %.0f out", skill, rawDist );
+	return qtrue;
+}
+
+void Jedi_ChargeStart( gentity_t *npc )
+{
+	const int n = npc->s.number;
+	s_chargeStage[n] = 1;
+	s_chargeUntil[n] = level.time + 600;
+	s_chargeThink[n] = level.time;
+	if ( npc->NPC )
+	{//the shout is the tell: other combat talk mustn't swallow it (SCF_NO_COMBAT_TALK still does)
+		npc->NPC->blockedSpeechDebounceTime = 0;
+	}
+	G_AddVoiceEvent( npc, EV_ANGER1 + ( s_chargeCount[n] % 3 ), 600 );
+	s_chargeCount[n]++;
+	if ( Jedi_ChargeLogOn( n ) )
+	{
+		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): CHARGE - shout (dist %.0f)\n", level.time, npc->NPC_type, n,
+			npc->enemy ? Distance( npc->currentOrigin, npc->enemy->currentOrigin ) : 0.0f );
+	}
+}
+
+//runs after Jedi_DuelBand, so it has the final say on movement while charging
+static void Jedi_ChargeThink( float enemy_dist )
+{
+	const int n = NPC->s.number;
+	const int stage = Jedi_ChargeStage( NPC );
+	if ( !stage )
+	{
+		return;
+	}
+	s_chargeThink[n] = level.time;
+	playerState_t *ps = &NPC->client->ps;
+	const char *broken = NULL;
+	if ( NPC->health <= 0 || !NPC->enemy || !NPC->enemy->client || NPC->enemy->health <= 0 )
+	{
+		broken = "no enemy";
+	}
+	else if ( PM_InKnockDown( ps ) || (ps->pm_flags&PMF_TIME_KNOCKBACK) )
+	{
+		broken = "knocked back";
+	}
+	else if ( ps->torsoAnim == BOTH_RESISTPUSH || ps->legsAnim == BOTH_RESISTPUSH || NPC->forcePushTime > level.time )
+	{//(a boss resisting a push takes no knockback, but the push still stops the charge)
+		broken = "pushed";
+	}
+	else if ( stage == 1 && enemy_dist <= 32.0f )
+	{
+		broken = "you closed in";
+	}
+	else if ( WP_SaberOpenTime( NPC ) > 0 )
+	{
+		broken = "Open";
+	}
+	else if ( (ps->eFlags&EF_FORCE_GRIPPED) )
+	{
+		broken = "gripped";
+	}
+	else if ( !G_ClearLOS( NPC, NPC->enemy ) )
+	{
+		broken = "lost sight of you";
+	}
+	else if ( stage == 2 && level.time > s_chargeUntil[n] )
+	{
+		broken = enemy_dist <= 0.0f ? "reached you but couldn't swing (you were swinging, or he had to wait)" : "never reached you";
+	}
+	if ( broken )
+	{
+		Jedi_ChargeEnd( NPC, va( "broken: %s", broken ) );
+		return;
+	}
+	if ( stage == 2 && enemy_dist <= 0.0f )
+	{//in reach: the swing starts in Jedi_PhraseThink, and the duel band has the say on movement again
+	 //(no running on into your body while the swing waits)
+		return;
+	}
+	NPC_FaceEnemy( qtrue );
+	VectorClear( ps->moveDir );//(the nav's steering: the charge goes straight at you)
+	ucmd.upmove = 0;
+	ucmd.rightmove = 0;
+	if ( stage == 1 )
+	{//the shout: still, guard up, facing you
+		ucmd.forwardmove = 0;
+		ucmd.buttons &= ~BUTTON_ATTACK;
+		ps->saberBlockingTime = level.time + 100;
+		if ( level.time >= s_chargeUntil[n] )
+		{
+			s_chargeStage[n] = 2;
+			s_chargeUntil[n] = level.time + 2000;
+			if ( Jedi_ChargeLogOn( n ) )
+			{
+				gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): CHARGE - runs in\n", level.time, NPC->NPC_type, n );
+			}
+		}
+		return;
+	}
+	//the run: flat out, straight at you
+	ucmd.forwardmove = 127;
+	ucmd.buttons &= ~BUTTON_WALKING;
+}
+
+qboolean Jedi_PressingNow( gentity_t *npc )
+{
+	const int n = npc->s.number;
+	if ( Jedi_PhraseState( npc ) == 2 || Jedi_ChargeStage( npc ) == 2 )
+	{//attacking, or the charge's run (its swing skips the waits)
+		return qtrue;
+	}
+	if ( npc->enemy && WP_SaberOpenTime( npc->enemy ) > 0 )
+	{//an Open enemy gets cut at once
+		return qtrue;
+	}
+	switch ( npc->NPC->duelRole )
+	{
+	case JT_DEFEND:
+	case JT_KEEP_DISTANCE:
+	case JT_RECOVER:
+	case JT_TAUNT:
+		return qfalse;
+	default:
+		break;
+	}
+	if ( !TIMER_Done( npc, "attackDelay" ) || AI_JediNoSeat( npc ) || Jedi_BrokeOff( npc ) )
+	{
+		return qfalse;
+	}
+	if ( s_phraseGap[n] > level.time && s_phraseGap[n] - level.time < 10000 )
+	{//still between phrases
+		return qfalse;
+	}
+	return qtrue;
 }
 
 //why the phrase under way began (for the handover log)
@@ -4326,6 +4571,41 @@ static int Jedi_GuardReactionMs( gentity_t *npc )
 	return reaction[Q_max( 1, Q_min( 5, AI_JediBlockSkill( npc ) ) ) - 1] + ( TIMER_Done( npc, "woundArm" ) ? 0 : 150 );
 }
 
+/*
+Jedi_SideSwitch (saber rules, NPC guard side memory)
+
+A guard remembers the side of its last parry for 0.9 s. A swing that comes at another side within
+that time takes longer to meet: +150 / 100 / 50 ms (blockSkill 1-2 / 3-4 / 5) on top of the
+reaction, counted from the start of that swing (its wind-up or the turn into it). Returns the ms
+the guard still needs (0 = no switch, or late enough); *from / *to: the two sides, for the log.
+*/
+static int Jedi_SideSwitchWait( gentity_t *npc, gentity_t *attacker, int *from, int *to )
+{
+	int flank = SWING_FLANK_CENTRE, parryTime = 0;
+	const int thisSwing = WP_SaberThisSwingTime( attacker, &flank );
+	const int last = WP_SaberLastParryFlank( npc, &parryTime );
+	if ( thisSwing < 0 || last < 0 || last == flank )
+	{
+		return 0;
+	}
+	const int swingStart = level.time - thisSwing;
+	if ( swingStart - parryTime > 900 || swingStart < parryTime )
+	{//the parry is forgotten, or this swing began before it (the same exchange)
+		return 0;
+	}
+	const int skill = Q_max( 1, Q_min( 5, AI_JediBlockSkill( npc ) ) );
+	const int extra = skill >= 5 ? 50 : ( skill >= 3 ? 100 : 150 );
+	if ( from )
+	{
+		*from = last;
+	}
+	if ( to )
+	{
+		*to = flank;
+	}
+	return Q_max( 0, Jedi_GuardReactionMs( npc ) + extra - thisSwing );
+}
+
 //g_debugBlock (WP_NoteGuardFail, wp_saber.cpp): why this NPC's guard wasn't up for the player's swing
 const char *Jedi_GuardDownReason( gentity_t *npc, gentity_t *attacker )
 {
@@ -4345,6 +4625,14 @@ const char *Jedi_GuardDownReason( gentity_t *npc, gentity_t *attacker )
 		|| PM_SaberInSpecialAttack( ps->torsoAnim ) )
 	{
 		Com_sprintf( why, sizeof( why ), "mid-swing of his own (%s)", saberMoveData[ps->saberMove].name );
+		return why;
+	}
+	int from = 0, to = 0;
+	const int sideWait = Jedi_SideSwitchWait( npc, attacker, &from, &to );
+	if ( sideWait > 0 )
+	{
+		Com_sprintf( why, sizeof( why ), "side switch: your swing came at %s, he last guarded %s (needs %d ms more)",
+			WP_SaberFlankName( to ), WP_SaberFlankName( from ), sideWait );
 		return why;
 	}
 	const int since = WP_SaberSwingRunTime( attacker );
@@ -4480,6 +4768,15 @@ static void Jedi_GuardReact( float enemy_dist )
 	const int since = WP_SaberSwingRunTime( NPC->enemy );
 	if ( since < 0 || enemy_dist > 256.0f )
 	{//not swinging, or too far off to be swinging at me
+		return;
+	}
+	if ( Jedi_SideSwitchWait( NPC, NPC->enemy, NULL, NULL ) > 0 )
+	{//a swing at the other side from the last parry: the guard held for the old side doesn't cover
+	 //it, and the blade is still on its way across
+		if ( NPC->client->ps.saberBlockingTime > level.time )
+		{
+			NPC->client->ps.saberBlockingTime = level.time;
+		}
 		return;
 	}
 	if ( since < Jedi_GuardReactionMs( NPC ) )
@@ -5879,6 +6176,29 @@ static int Jedi_PhraseSwing( const saberStyleSheet_t *sheet, int move )
 	return move;
 }
 
+//which phrase to open the next burst with: the one whose first swing comes at the side the enemy
+//guarded least recently (never guarded counts as oldest). Ties go to the next one in turn, so it
+//stays learnable and has no dice. flank / guardedAt: what was picked, for the log.
+static int Jedi_PhrasePick( const saberStyleSheet_t *sheet, int last, int *flank, int *guardedAt )
+{
+	int best = ( last + 1 ) % sheet->numPhrases;
+	int bestAt = -1;
+	for ( int i = 1; i <= sheet->numPhrases; i++ )
+	{
+		const int k = ( last + i ) % sheet->numPhrases;
+		const int f = WP_SaberSwingFlank( Jedi_PhraseSwing( sheet, sheet->phrase[k][0] ) );
+		const int at = WP_SaberFlankGuardedAt( NPC, NPC->enemy, f );
+		if ( bestAt < 0 || at < bestAt )
+		{
+			best = k;
+			bestAt = at;
+			*flank = f;
+		}
+	}
+	*guardedAt = Q_max( 0, bestAt );
+	return best;
+}
+
 /*
 Jedi_PhraseThink (JKEnhanced saber rules, g_saberRules)
 
@@ -5934,6 +6254,23 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 	{//knocked down while following through: up again, they guard normally
 		s_noGuardUntil[n] = 0;
 		s_followHold[n] = 0;
+	}
+	if ( s_phraseLen[n] && s_phraseDone[n] < s_phraseLen[n] && WP_SaberOwnStopsInPhrase( NPC ) >= 2
+		&& WP_SaberOpenTime( NPC->enemy ) <= 0 )
+	{//two of this burst's swings stopped: don't keep hammering a guard that holds. Break off and step
+	 //apart (Jedi_DuelBand), or a guard-breaker if one has its reason (AI_JediTactic). An Open enemy
+	 //is still cut at once (the answer below).
+		s_phraseLen[n] = 0;
+		g_saberPhraseNext[n] = LS_NONE;
+		ps->saberMoveNext = LS_NONE;
+		s_phraseGap[n] = level.time + 1200 - 150 * skill;
+		s_brokeOffUntil[n] = level.time + 1500;
+		WP_SaberOwnStopsClear( NPC );
+		if ( d_saberCombat->integer || ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) ) )
+		{
+			gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): breaks off - you stopped 2 swings, steps apart\n", level.time, NPC->NPC_type, n );
+		}
+		return qfalse;
 	}
 	if ( s_phraseLen[n] )
 	{
@@ -5998,7 +6335,7 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 			Jedi_WaitLog( 10 + NPCInfo->duelRole, va( "tactic is %s (only attacks an Open enemy)", AI_JediTacticName( NPCInfo->duelRole ) ) );
 			return qfalse;
 		}
-		if ( s_phraseGap[n] > level.time && s_phraseGap[n] - level.time < 10000 )
+		if ( s_phraseGap[n] > level.time && s_phraseGap[n] - level.time < 10000 && Jedi_ChargeStage( NPC ) != 2 )
 		{//still guarding between phrases
 			Jedi_WaitLog( 4, va( "between phrases (%d ms left)", s_phraseGap[n] - level.time ) );
 			return qfalse;
@@ -6016,20 +6353,29 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 		ps->weaponTime = 0;
 		ps->saberBlocked = BLOCKED_NONE;
 	}
-	s_phraseIdx[n] = ( s_phraseIdx[n] + 1 ) % sheet->numPhrases;
+	int flank = SWING_FLANK_CENTRE, guardedAt = 0;
+	s_phraseIdx[n] = Jedi_PhrasePick( sheet, s_phraseIdx[n], &flank, &guardedAt );
 	s_phraseLen[n] = sheet->phraseLen[s_phraseIdx[n]];
+	if ( Jedi_ChargeStage( NPC ) == 2 )
+	{//the charge ends with one swing
+		s_phraseLen[n] = 1;
+		Jedi_ChargeEnd( NPC, "swings" );
+	}
 	s_phraseDone[n] = 0;
 	s_phraseStart[n] = level.time;
 	s_phraseLastMove[n] = LS_NONE;
 	s_phraseWhy[n] = !answer ? 0 : ( WP_SaberOpenTime( enemy ) > 0 ? 1 : 2 + WP_SaberStopsTaken( NPC ) );
 	WP_SaberStopsClear( NPC );
+	WP_SaberOwnStopsClear( NPC );
+	Jedi_BrokeOffClear( NPC );
 	Jedi_WaitLog( 0, NULL );
 	ucmd.buttons |= BUTTON_ATTACK;
 	g_saberPhraseNext[n] = Jedi_PhraseSwing( sheet, sheet->phrase[s_phraseIdx[n]][0] );
 	g_saberPhraseNextTime[n] = level.time;
 	if ( d_saberCombat->integer || ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) ) )
 	{//(was debug builds only, so it never showed in the logs)
-		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): phrase %d (%d swings)%s\n", level.time, NPC->NPC_type, n, s_phraseIdx[n], s_phraseLen[n],
+		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): phrase %d (%d swings) opens on %s (%s)%s\n", level.time, NPC->NPC_type, n, s_phraseIdx[n], s_phraseLen[n],
+			WP_SaberFlankName( flank ), guardedAt ? va( "you last guarded it %d ms ago", level.time - guardedAt ) : "never guarded there",
 			answer ? ( WP_SaberOpenTime( enemy ) > 0 ? ", you are Open" : ", answering stopped swings" ) : "" );
 	}
 	return qtrue;
@@ -6116,7 +6462,7 @@ static qboolean Jedi_AttackDecide( int enemy_dist )
 		{//not allowed to attack
 			return qfalse;
 		}
-		return Jedi_PhraseThink( Jedi_TacticAllowsAttack( enemy_dist ), enemy_in_striking_range );
+		return Jedi_PhraseThink( (qboolean)( Jedi_TacticAllowsAttack( enemy_dist ) || Jedi_ChargeStage( NPC ) == 2 ), enemy_in_striking_range );
 	}
 
 	if ( NPC->client->NPC_class == CLASS_TAVION ||
@@ -6866,6 +7212,26 @@ reason the player can see (JT_RECOVER: hurt or out of Force; JT_KEEP_DISTANCE: w
 in a group) keep their own spacing. Runs last, so it has the final say on this think's movement.
 enemy_dist is measured from the blade's reach: 0 is the edge of striking range.
 */
+//d_aiLog: the standoff's movement, once per change (1 steps back, 2 holds the edge, 3 walks in)
+static void Jedi_StandoffLog( int state, float enemy_dist )
+{
+	static int s_state[MAX_GENTITIES];
+	static int s_time[MAX_GENTITIES];
+	const int n = NPC->s.number;
+	const qboolean fresh = (qboolean)( s_state[n] == state && level.time >= s_time[n] && level.time - s_time[n] < 1000 );
+	s_time[n] = level.time;
+	if ( fresh )
+	{
+		return;
+	}
+	s_state[n] = state;
+	if ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) )
+	{
+		static const char *what[] = { "", "steps back to the edge", "holds the edge", "walks in" };
+		gi.Printf( "[%d] JEDI %s (%d): standoff: %s (dist %.0f)\n", level.time, NPC->NPC_type, n, what[state], enemy_dist );
+	}
+}
+
 static void Jedi_DuelBand( int tactic, float enemy_dist )
 {
 	if ( !WP_SaberRules() || !NPC->enemy || !NPC->enemy->client )
@@ -6894,37 +7260,68 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	VectorClear( ps->moveDir );
 	ucmd.buttons |= BUTTON_WALKING;
 	//JKEnhanced: the duel travels. Whoever has the attack steps in with each swing; the one guarding
-	//gives ground at a walk; a skilled fighter steps back while following through, blade out wide,
+	//gives ground at a walk; after a burst every fighter steps back while following through, blade out wide,
 	//so the cut that answers it lands shallow or on an arm rather than through the chest.
 	const int		phrase = Jedi_PhraseState( NPC );
 	const qboolean	theySwing = (qboolean)( WP_SaberSwingRunTime( NPC->enemy ) >= 0 );
-	if ( phrase == 1 && AI_JediBlockSkill( NPC ) >= 3 && enemy_dist < 24.0f )
-	{//giving ground in the follow-through
+	if ( enemy_dist >= 16.0f && Jedi_BrokeOff( NPC ) )
+	{//back at the edge after breaking off
+		Jedi_BrokeOffClear( NPC );
+	}
+	if ( phrase == 1 && enemy_dist < 16.0f )
+	{//giving ground in the follow-through, back to the edge of reach (every NPC; skill only sets when
+	 //the guard comes back up)
 		ucmd.forwardmove = -127;
 	}
 	else if ( phrase == 2 && enemy_dist > -16.0f )
 	{//pressing in with the phrase
 		ucmd.forwardmove = 127;
 	}
-	else if ( phrase == 0 && theySwing && enemy_dist < 8.0f && WP_SaberOpenTime( NPC ) <= 0 )
-	{//guarding their swings: give ground
-		ucmd.forwardmove = -127;
-	}
-	else if ( enemy_dist > 0.0f )
-	{//out of reach: walk in (unless a designer has told them to hold their spot).
-	 //(This was 16, but an attack only starts at 0 or less: between the two they stood and never swung.)
-		if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
+	else if ( phrase == 0 && theySwing && WP_SaberOpenTime( NPC ) <= 0 )
+	{//guarding their swings: give a little ground, then hold to parry (no standoff here). Walks in
+	 //only well clear of 8, so it doesn't flip back and forth at the line; never right after a break-off.
+		if ( enemy_dist < 8.0f )
+		{
+			ucmd.forwardmove = -127;
+		}
+		else if ( enemy_dist > 24.0f && !Jedi_BrokeOff( NPC ) && (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
 		{
 			ucmd.forwardmove = 127;
 		}
 	}
-	else if ( enemy_dist < -24.0f )
-	{//crowded
+	else if ( Jedi_PressingNow( NPC ) )
+	{//about to attack: close to striking range
+		if ( enemy_dist > 0.0f )
+		{//out of reach: walk in (unless a designer has told them to hold their spot).
+		 //(This was 16, but an attack only starts at 0 or less: between the two they stood and never swung.)
+			if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
+			{
+				ucmd.forwardmove = 127;
+			}
+			Jedi_StandoffLog( 3, enemy_dist );
+		}
+		else if ( enemy_dist < -24.0f )
+		{//crowded
+			ucmd.forwardmove = -127;
+		}
+	}
+	else if ( enemy_dist < 16.0f )
+	{//standoff: not attacking yet, so don't stand inside their reach
 		ucmd.forwardmove = -127;
+		Jedi_StandoffLog( 1, enemy_dist );
+	}
+	else if ( enemy_dist > 32.0f )
+	{//standoff: come back to the edge
+		if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
+		{
+			ucmd.forwardmove = 127;
+		}
+		Jedi_StandoffLog( 3, enemy_dist );
 	}
 	else if ( !PM_SaberInAttack( ps->saberMove ) && !PM_SaberInStart( ps->saberMove )
 		&& WP_SaberSwingRunTime( NPC->enemy ) < 0 && WP_SaberOpenTime( NPC ) <= 0 )
-	{//between exchanges: a slow side-step one way, a pause, then the other
+	{//standoff at the edge of reach: a slow side-step one way, a pause, then the other
+		Jedi_StandoffLog( 2, enemy_dist );
 		const int beat = ( level.time + NPC->s.number * 700 ) % 5000;
 		if ( beat < 1200 )
 		{
@@ -7115,6 +7512,7 @@ static void Jedi_Combat( void )
 	Jedi_TimersApply();
 	//JKEnhanced saber rules: in an exchange, hold the distance band (no hops or back-offs)
 	Jedi_DuelBand( jediTactic, enemy_dist );
+	Jedi_ChargeThink( enemy_dist );
 
 	if ( TIMER_Done( NPC, "allyJediDelay" ) )
 	{
