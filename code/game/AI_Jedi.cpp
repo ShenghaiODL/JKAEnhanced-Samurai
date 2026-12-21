@@ -6260,23 +6260,8 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 		s_noGuardUntil[n] = 0;
 		s_followHold[n] = 0;
 	}
-	if ( s_phraseLen[n] && s_phraseDone[n] < s_phraseLen[n] && WP_SaberOwnStopsInPhrase( NPC ) >= 2
-		&& WP_SaberOpenTime( NPC->enemy ) <= 0 )
-	{//two of this burst's swings stopped: don't keep hammering a guard that holds. Break off and step
-	 //apart (Jedi_DuelBand), or a guard-breaker if one has its reason (AI_JediTactic). An Open enemy
-	 //is still cut at once (the answer below).
-		s_phraseLen[n] = 0;
-		g_saberPhraseNext[n] = LS_NONE;
-		ps->saberMoveNext = LS_NONE;
-		s_phraseGap[n] = level.time + 1200 - 150 * skill;
-		s_brokeOffUntil[n] = level.time + 1500;
-		WP_SaberOwnStopsClear( NPC );
-		if ( d_saberCombat->integer || ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) ) )
-		{
-			gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): breaks off - you stopped 2 swings, steps apart\n", level.time, NPC->NPC_type, n );
-		}
-		return qfalse;
-	}
+	//(no break-off after two stopped swings any more: a held guard cut every phrase to 2 swings. A phrase
+	// plays out; a perfect parry still ends it, because it leaves him Open - see the stale clear above)
 	if ( s_phraseLen[n] )
 	{
 		if ( inAttack && ps->saberMove != s_phraseLastMove[n] )
@@ -7257,6 +7242,14 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	}
 	if ( tactic == JT_KEEP_DISTANCE || tactic == JT_RECOVER || !TIMER_Done( NPC, "jediCounterBackOff" ) )
 	{
+		return;
+	}
+	if ( (ps->forcePowersActive&(1<<FP_LIGHTNING)) && !TIMER_Done( NPC, "holdLightning" ) )
+	{//casting lightning: stand still and cast, then walk in (the chase used to walk her at you mid-cast)
+		ucmd.upmove = 0;
+		ucmd.rightmove = 0;
+		ucmd.forwardmove = 0;
+		VectorClear( ps->moveDir );
 		return;
 	}
 	if ( enemy_dist > 96.0f || NPC_Jumping() || ps->groundEntityNum == ENTITYNUM_NONE

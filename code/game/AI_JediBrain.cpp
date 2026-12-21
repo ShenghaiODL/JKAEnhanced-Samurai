@@ -600,8 +600,9 @@ int AI_JediForcePick( gentity_t *npc, float enemyDist, const char **reason )
 			*reason = "enemy turtling at the edge of reach";
 			return JF_PULL_OFFLINE;
 		}
-		// LIGHTNING into the guard: blocked, but every tick spends their Force
-		if ( forceUse >= 4 && enemyDist >= 0 && enemyDist < 300 && facing
+		// LIGHTNING into the guard: blocked, but every tick spends their Force. Only from outside sword reach,
+		// and only at a guard held a while (it fired on any fresh guard, even at sword range, before the kick)
+		if ( forceUse >= 4 && longGuard && enemyDist > 48 && enemyDist < 300 && facing
 			&& npc->client->ps.forcePowerLevel[FP_LIGHTNING] >= FORCE_LEVEL_2 && CanUse( npc, FP_LIGHTNING ) )
 		{
 			*reason = "burning the enemy's guard";
