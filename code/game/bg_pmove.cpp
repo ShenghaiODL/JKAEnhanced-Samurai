@@ -9597,8 +9597,10 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 	if ( d_saberCombat->integer && pm->gent && pm->gent->NPC && pm->ps->clientNum >= MAX_CLIENTS
 		&& newMove != pm->ps->saberMove
 		&& ( PM_SaberInStart( newMove )
+			|| ( PM_SaberInTransition( newMove ) && !PM_SaberInTransition( pm->ps->saberMove ) )
 			|| ( PM_SaberInAttack( newMove ) && !PM_SaberInAttack( pm->ps->saberMove ) && !PM_SaberInStart( pm->ps->saberMove ) ) ) )
-	{//debug: what started this NPC swing - its phrase, the attack button, or a chain queued in saberMoveNext
+	{//debug: what started this NPC swing (or the transition that leads into one) - its phrase, the attack
+	 //button, or a chain queued in saberMoveNext
 		const int n = pm->gent->s.number;
 		Com_Printf( "[%d] NPC SWING %s (%d): %s -> %s | phrase picked it: %s | attack button: %s%s | queued next: %s\n",
 			level.time, pm->gent->NPC_type, n,

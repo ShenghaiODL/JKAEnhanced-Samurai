@@ -5811,13 +5811,10 @@ static void Jedi_TimersApply( void )
 
 	if ( !TIMER_Done( NPC, "holdLightning" ) && TIMER_Done( NPC, "jediLightningGuard" )
 		&& AI_JediBrainForce( NPC ) && AI_JediEnemyGuarding( NPC ) )
-	{//JKEnhanced saber rules: lightning is for a guard that's down - they raised it, so stop and go in
-		TIMER_Set( NPC, "holdLightning", -level.time );
-		TIMER_Set( NPC, "attackDelay", 0 );
-		NPC->client->ps.weaponTime = 0;
-		WP_ForcePowerStop( NPC, FP_LIGHTNING );
-		AI_JediForcePress( NPC, 1500 );
-		AI_JediForceLog( NPC, "FORCE lightning stopped - you raised your guard" );
+	{//JKEnhanced saber rules: they raised their guard mid-cast. Keep going into the guard (it spends their
+	 //Force) for the rest of the burst - stopping at once made it flicker on and off
+		TIMER_Set( NPC, "jediLightningGuard", TIMER_Get( NPC, "holdLightning" ) - level.time );
+		AI_JediForceLog( NPC, "FORCE lightning goes on into your guard - you raised it" );
 	}
 	if ( !TIMER_Done( NPC, "holdLightning" ) )
 	{//hold down the lightning key
@@ -7215,7 +7212,8 @@ reason the player can see (JT_RECOVER: hurt or out of Force; JT_KEEP_DISTANCE: w
 in a group) keep their own spacing. Runs last, so it has the final say on this think's movement.
 enemy_dist is measured from the blade's reach: 0 is the edge of striking range.
 */
-//d_aiLog: the standoff's movement, once per change (1 steps back, 2 holds the edge, 3 walks in)
+//d_aiLog: the standoff's movement, once per change (1 steps back, 2 holds the edge, 3 walks in,
+//4 walks in to attack, 5 presses in with the phrase), with who is closing the gap
 static void Jedi_StandoffLog( int state, float enemy_dist )
 {
 	static int s_state[MAX_GENTITIES];
@@ -7230,8 +7228,14 @@ static void Jedi_StandoffLog( int state, float enemy_dist )
 	s_state[n] = state;
 	if ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) )
 	{
-		static const char *what[] = { "", "steps back to the edge", "holds the edge", "walks in" };
-		gi.Printf( "[%d] JEDI %s (%d): standoff: %s (dist %.0f)\n", level.time, NPC->NPC_type, n, what[state], enemy_dist );
+		static const char *what[] = { "", "steps back to the edge", "holds the edge", "walks in", "walks in to attack", "presses in with the phrase" };
+		vec3_t toEnemy;
+		VectorSubtract( NPC->enemy->currentOrigin, NPC->currentOrigin, toEnemy );
+		toEnemy[2] = 0;
+		VectorNormalize( toEnemy );
+		const float mine = DotProduct( NPC->client->ps.velocity, toEnemy );
+		const float theirs = NPC->enemy->client ? -DotProduct( NPC->enemy->client->ps.velocity, toEnemy ) : 0.0f;
+		gi.Printf( "[%d] JEDI %s (%d): standoff: %s (dist %.0f) | closing: me %.0f, you %.0f\n", level.time, NPC->NPC_type, n, what[state], enemy_dist, mine, theirs );
 	}
 }
 
@@ -7293,6 +7297,7 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	else if ( phrase == 2 && enemy_dist > -16.0f )
 	{//pressing in with the phrase
 		ucmd.forwardmove = 127;
+		Jedi_StandoffLog( 5, enemy_dist );
 	}
 	else if ( phrase == 0 && theySwing && WP_SaberOpenTime( NPC ) <= 0 )
 	{//guarding their swings: give a little ground, then hold to parry (no standoff here). Walks in
@@ -7315,7 +7320,7 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 			{
 				ucmd.forwardmove = 127;
 			}
-			Jedi_StandoffLog( 3, enemy_dist );
+			Jedi_StandoffLog( 4, enemy_dist );
 		}
 		else if ( enemy_dist < -24.0f )
 		{//crowded

@@ -543,8 +543,9 @@ int AI_JediForcePick( gentity_t *npc, float enemyDist, const char **reason )
 		*reason = "enemy on a gun, close";
 		return JF_PUSH_GUN;
 	}
-	// LIGHTNING: their guard is down (raising it stops the lightning, Jedi_CombatDistance)
-	if ( enemyDist > 0 && enemyDist < 350 && facing && !AI_JediEnemyGuarding( npc ) && CanUse( npc, FP_LIGHTNING ) )
+	// LIGHTNING: their guard is down. Not near sword reach against a blade (there she cuts; it flickered on
+	// and off as they raised the guard). Raising it mid-cast turns it into lightning into the guard (Jedi_TimersApply).
+	if ( enemyDist > ( enemyGun ? 0.0f : 48.0f ) && enemyDist < 350 && facing && !AI_JediEnemyGuarding( npc ) && CanUse( npc, FP_LIGHTNING ) )
 	{
 		*reason = enemyGun ? "enemy on a gun" : ( swing ? "enemy mid-swing" : "enemy guard down" );
 		return JF_LIGHTNING;
