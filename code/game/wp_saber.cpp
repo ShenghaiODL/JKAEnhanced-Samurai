@@ -2884,6 +2884,75 @@ int WP_SaberSwingSide( int saberMove )
 	return ( quad >= Q_BR && quad <= Q_B ) ? quad + 1 : 0;
 }
 
+/*
+WP_SaberSwingFlank (saber rules, NPC duel rhythm)
+
+Which side of the defender a swing comes at. Quadrants are the attacker's own, so a swing that
+starts at the attacker's left (TL, L, BL) comes at the defender's right. T2B, stabs and anything
+non-directional are the centre.
+*/
+int WP_SaberSwingFlank( int saberMove )
+{
+	if ( saberMove < LS_A_TL2BR || saberMove > LS_A_T2B )
+	{
+		return SWING_FLANK_CENTRE;
+	}
+	switch ( saberMoveData[saberMove].startQuad )
+	{
+	case Q_TL:
+	case Q_L:
+	case Q_BL:
+		return SWING_FLANK_RIGHT;
+	case Q_TR:
+	case Q_R:
+	case Q_BR:
+		return SWING_FLANK_LEFT;
+	default:
+		return SWING_FLANK_CENTRE;
+	}
+}
+
+const char *WP_SaberFlankName( int flank )
+{
+	switch ( flank )
+	{
+	case SWING_FLANK_RIGHT:	return "your right";
+	case SWING_FLANK_LEFT:	return "your left";
+	default:				return "the centre";
+	}
+}
+
+//when the defender's guard last stopped one of this attacker's swings on each flank (0 = never).
+//One defender per attacker: a new one starts the memory fresh.
+static int s_flankBy[MAX_GENTITIES];		//defender's entity number + 1
+static int s_flankAt[MAX_GENTITIES][3];
+
+int WP_SaberFlankGuardedAt( const gentity_t *attacker, const gentity_t *defender, int flank )
+{
+	if ( !attacker || !defender || flank < 0 || flank > 2 )
+	{
+		return 0;
+	}
+	const int a = attacker->s.number;
+	if ( a < 0 || a >= MAX_GENTITIES || s_flankBy[a] != defender->s.number + 1
+		|| s_flankAt[a][flank] > level.time )//(a load)
+	{
+		return 0;
+	}
+	return s_flankAt[a][flank];
+}
+
+static void WP_SaberNoteFlankGuarded( const gentity_t *attacker, const gentity_t *defender, int saberMove )
+{
+	const int a = attacker->s.number;
+	if ( s_flankBy[a] != defender->s.number + 1 )
+	{
+		s_flankBy[a] = defender->s.number + 1;
+		s_flankAt[a][0] = s_flankAt[a][1] = s_flankAt[a][2] = 0;
+	}
+	s_flankAt[a][WP_SaberSwingFlank( saberMove )] = level.time;
+}
+
 //the start position by name, from the attacker's view (what the player sees on their own swing)
 const char *WP_SaberSwingSideName( int side )
 {
@@ -3027,6 +3096,7 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 			s_side[d] = sideNow;
 			s_sideMove[d] = ( aps->saberMove >= 0 && aps->saberMove < LS_MOVE_MAX ) ? aps->saberMove : 0;
 			s_sideTime[d] = level.time;
+			WP_SaberNoteFlankGuarded( attacker, defender, aps->saberMove );//(where an NPC's next burst opens)
 		}
 	}
 

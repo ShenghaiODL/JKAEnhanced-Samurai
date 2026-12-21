@@ -5913,6 +5913,29 @@ static int Jedi_PhraseSwing( const saberStyleSheet_t *sheet, int move )
 	return move;
 }
 
+//which phrase to open the next burst with: the one whose first swing comes at the side the enemy
+//guarded least recently (never guarded counts as oldest). Ties go to the next one in turn, so it
+//stays learnable and has no dice. flank / guardedAt: what was picked, for the log.
+static int Jedi_PhrasePick( const saberStyleSheet_t *sheet, int last, int *flank, int *guardedAt )
+{
+	int best = ( last + 1 ) % sheet->numPhrases;
+	int bestAt = -1;
+	for ( int i = 1; i <= sheet->numPhrases; i++ )
+	{
+		const int k = ( last + i ) % sheet->numPhrases;
+		const int f = WP_SaberSwingFlank( Jedi_PhraseSwing( sheet, sheet->phrase[k][0] ) );
+		const int at = WP_SaberFlankGuardedAt( NPC, NPC->enemy, f );
+		if ( bestAt < 0 || at < bestAt )
+		{
+			best = k;
+			bestAt = at;
+			*flank = f;
+		}
+	}
+	*guardedAt = Q_max( 0, bestAt );
+	return best;
+}
+
 /*
 Jedi_PhraseThink (JKEnhanced saber rules, g_saberRules)
 
@@ -6050,7 +6073,8 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 		ps->weaponTime = 0;
 		ps->saberBlocked = BLOCKED_NONE;
 	}
-	s_phraseIdx[n] = ( s_phraseIdx[n] + 1 ) % sheet->numPhrases;
+	int flank = SWING_FLANK_CENTRE, guardedAt = 0;
+	s_phraseIdx[n] = Jedi_PhrasePick( sheet, s_phraseIdx[n], &flank, &guardedAt );
 	s_phraseLen[n] = sheet->phraseLen[s_phraseIdx[n]];
 	s_phraseDone[n] = 0;
 	s_phraseStart[n] = level.time;
@@ -6063,7 +6087,8 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 	g_saberPhraseNextTime[n] = level.time;
 	if ( d_saberCombat->integer || ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) ) )
 	{//(was debug builds only, so it never showed in the logs)
-		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): phrase %d (%d swings)%s\n", level.time, NPC->NPC_type, n, s_phraseIdx[n], s_phraseLen[n],
+		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): phrase %d (%d swings) opens on %s (%s)%s\n", level.time, NPC->NPC_type, n, s_phraseIdx[n], s_phraseLen[n],
+			WP_SaberFlankName( flank ), guardedAt ? va( "you last guarded it %d ms ago", level.time - guardedAt ) : "never guarded there",
 			answer ? ( WP_SaberOpenTime( enemy ) > 0 ? ", you are Open" : ", answering stopped swings" ) : "" );
 	}
 	return qtrue;
