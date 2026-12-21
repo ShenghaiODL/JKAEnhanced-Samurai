@@ -4272,6 +4272,7 @@ static int	s_phraseGap[MAX_GENTITIES];			//no new phrase before this
 static int	s_openGap[MAX_GENTITIES];			//opened: no answer off stopped swings before this
 static int	s_noGuardUntil[MAX_GENTITIES];		//following through on a phrase's last swing: the guard can't come up yet
 static int	s_phraseWhy[MAX_GENTITIES];			//why the phrase under way began: 0 own beat, 1 enemy Open, 2+ answer (2 + stops)
+static int	s_brokeOffUntil[MAX_GENTITIES];		//broke off a burst after two stopped swings: steps apart until then
 
 //a trade clash (wp_saber.cpp) ends the NPC's phrase: both blades bounce, nobody keeps the initiative
 void Jedi_PhraseBreak( gentity_t *npc )
@@ -4283,6 +4284,7 @@ void Jedi_PhraseBreak( gentity_t *npc )
 	const int n = npc->s.number;
 	s_phraseLen[n] = 0;
 	s_phraseGap[n] = level.time + 600;
+	WP_SaberOwnStopsClear( npc );
 	s_noGuardUntil[n] = 0;
 	g_saberPhraseNext[n] = LS_NONE;
 	npc->client->ps.saberMoveNext = LS_NONE;
@@ -4305,6 +4307,18 @@ int Jedi_PhraseState( const gentity_t *npc )
 
 //saber rules, for Jedi_DuelBand: is this NPC about to attack (or attacking)? If not, it waits at
 //the edge of reach instead of standing inside it.
+//broke off a burst (two stopped swings): steps apart until back at the edge of reach or 1.5 s
+qboolean Jedi_BrokeOff( const gentity_t *npc )
+{
+	const int until = s_brokeOffUntil[npc->s.number];
+	return (qboolean)( until > level.time && until - level.time <= 1500 );
+}
+
+static void Jedi_BrokeOffClear( const gentity_t *npc )
+{
+	s_brokeOffUntil[npc->s.number] = 0;
+}
+
 qboolean Jedi_PressingNow( gentity_t *npc )
 {
 	const int n = npc->s.number;
@@ -4326,7 +4340,7 @@ qboolean Jedi_PressingNow( gentity_t *npc )
 	default:
 		break;
 	}
-	if ( !TIMER_Done( npc, "attackDelay" ) || AI_JediNoSeat( npc ) )
+	if ( !TIMER_Done( npc, "attackDelay" ) || AI_JediNoSeat( npc ) || Jedi_BrokeOff( npc ) )
 	{
 		return qfalse;
 	}
@@ -5992,6 +6006,23 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 		s_noGuardUntil[n] = 0;
 		s_followHold[n] = 0;
 	}
+	if ( s_phraseLen[n] && s_phraseDone[n] < s_phraseLen[n] && WP_SaberOwnStopsInPhrase( NPC ) >= 2
+		&& WP_SaberOpenTime( NPC->enemy ) <= 0 )
+	{//two of this burst's swings stopped: don't keep hammering a guard that holds. Break off and step
+	 //apart (Jedi_DuelBand), or a guard-breaker if one has its reason (AI_JediTactic). An Open enemy
+	 //is still cut at once (the answer below).
+		s_phraseLen[n] = 0;
+		g_saberPhraseNext[n] = LS_NONE;
+		ps->saberMoveNext = LS_NONE;
+		s_phraseGap[n] = level.time + 1200 - 150 * skill;
+		s_brokeOffUntil[n] = level.time + 1500;
+		WP_SaberOwnStopsClear( NPC );
+		if ( d_saberCombat->integer || ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) ) )
+		{
+			gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): breaks off - you stopped 2 swings, steps apart\n", level.time, NPC->NPC_type, n );
+		}
+		return qfalse;
+	}
 	if ( s_phraseLen[n] )
 	{
 		if ( inAttack && ps->saberMove != s_phraseLastMove[n] )
@@ -6081,6 +6112,8 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 	s_phraseLastMove[n] = LS_NONE;
 	s_phraseWhy[n] = !answer ? 0 : ( WP_SaberOpenTime( enemy ) > 0 ? 1 : 2 + WP_SaberStopsTaken( NPC ) );
 	WP_SaberStopsClear( NPC );
+	WP_SaberOwnStopsClear( NPC );
+	Jedi_BrokeOffClear( NPC );
 	Jedi_WaitLog( 0, NULL );
 	ucmd.buttons |= BUTTON_ATTACK;
 	g_saberPhraseNext[n] = Jedi_PhraseSwing( sheet, sheet->phrase[s_phraseIdx[n]][0] );
@@ -6977,6 +7010,10 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	//so the cut that answers it lands shallow or on an arm rather than through the chest.
 	const int		phrase = Jedi_PhraseState( NPC );
 	const qboolean	theySwing = (qboolean)( WP_SaberSwingRunTime( NPC->enemy ) >= 0 );
+	if ( enemy_dist >= 16.0f && Jedi_BrokeOff( NPC ) )
+	{//back at the edge after breaking off
+		Jedi_BrokeOffClear( NPC );
+	}
 	if ( phrase == 1 && AI_JediBlockSkill( NPC ) >= 3 && enemy_dist < 24.0f )
 	{//giving ground in the follow-through
 		ucmd.forwardmove = -127;

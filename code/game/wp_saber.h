@@ -275,6 +275,8 @@ extern int WP_SaberStopsTaken( gentity_t *ent );				// swings this fighter's gua
 extern void WP_SaberGuardCost( gentity_t *ent, gentity_t *attacker, int cost );	// Force off a guard (0 Force: it collapses, Open long)
 extern int WP_SaberLockPush( gentity_t *ent );					// one saber-lock tap: pays Force, returns how far it pushes
 extern void WP_SaberStopsClear( gentity_t *ent );
+extern int WP_SaberOwnStopsInPhrase( const gentity_t *attacker );	// this attacker's swings stopped since the clear
+extern void WP_SaberOwnStopsClear( gentity_t *attacker );
 extern void WP_SaberFollowThrough( gentity_t *ent, int left, int holdMs );	// hold the end of a swing: the opening after an NPC phrase
 extern qboolean WP_SaberInFollowThrough( const gentity_t *ent );
 extern void WP_SaberFollowThroughClear( gentity_t *ent );

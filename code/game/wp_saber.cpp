@@ -2633,6 +2633,23 @@ int WP_SaberStopsTaken( gentity_t *ent )
 	return ( level.time >= s_stopsTime[n] && level.time - s_stopsTime[n] <= 3000 ) ? s_stopsTaken[n] : 0;
 }
 
+//how many of this attacker's swings a guard has stopped since WP_SaberOwnStopsClear (once per swing,
+//plain stops and perfect parries alike). An NPC clears it at the start of each burst.
+static int s_ownStops[MAX_GENTITIES];
+
+int WP_SaberOwnStopsInPhrase( const gentity_t *attacker )
+{
+	return ( attacker && attacker->s.number >= 0 && attacker->s.number < MAX_GENTITIES ) ? s_ownStops[attacker->s.number] : 0;
+}
+
+void WP_SaberOwnStopsClear( gentity_t *attacker )
+{
+	if ( attacker && attacker->s.number >= 0 && attacker->s.number < MAX_GENTITIES )
+	{
+		s_ownStops[attacker->s.number] = 0;
+	}
+}
+
 void WP_SaberStopsClear( gentity_t *ent )
 {
 	if ( ent && ent->s.number >= 0 && ent->s.number < MAX_GENTITIES )
@@ -3097,6 +3114,7 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 			s_sideMove[d] = ( aps->saberMove >= 0 && aps->saberMove < LS_MOVE_MAX ) ? aps->saberMove : 0;
 			s_sideTime[d] = level.time;
 			WP_SaberNoteFlankGuarded( attacker, defender, aps->saberMove );//(where an NPC's next burst opens)
+			s_ownStops[attacker->s.number]++;//(two stopped in one burst end it: Jedi_PhraseThink)
 		}
 	}
 
