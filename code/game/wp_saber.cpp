@@ -2562,6 +2562,10 @@ static int s_swingId[MAX_GENTITIES];
 static int s_swingLastMove[MAX_GENTITIES];
 static int s_swingLastTimer[MAX_GENTITIES];
 static int s_strikeTime[MAX_GENTITIES];//last time each fighter was in a strike
+//the side the swing on its way comes at (WP_SaberSwingFlank), and since when: a wind-up or turn
+//toward a new side starts a new one. 0 = not swinging. For an NPC guard's side memory.
+static int s_flankNow[MAX_GENTITIES];
+static int s_flankSince[MAX_GENTITIES];
 
 static void WP_SaberTrackSwingRun( gentity_t *self )
 {
@@ -2575,6 +2579,19 @@ static void WP_SaberTrackSwingRun( gentity_t *self )
 	if ( inAttack )
 	{
 		s_strikeTime[n] = level.time;
+	}
+	if ( inAttack || PM_SaberInStart( ps->saberMove ) || PM_SaberInTransition( ps->saberMove ) )
+	{
+		const int flank = WP_SaberSwingFlank( ps->saberMove );
+		if ( !s_flankSince[n] || s_flankSince[n] > level.time || flank != s_flankNow[n] )
+		{
+			s_flankNow[n] = flank;
+			s_flankSince[n] = level.time;
+		}
+	}
+	else
+	{
+		s_flankSince[n] = 0;
 	}
 	s_swingLastMove[n] = inAttack ? ps->saberMove : LS_NONE;
 	s_swingLastTimer[n] = ps->torsoAnimTimer;
@@ -2616,6 +2633,26 @@ int WP_SaberSwingRunTime( const gentity_t *ent )
 	}
 	const int start = s_swingRunStart[ent->s.number];
 	return ( start && start <= level.time ) ? level.time - start : -1;
+}
+
+//ms since the swing on its way began (its wind-up or the turn into it included), -1 if not swinging;
+//*flank = the side it comes at
+int WP_SaberThisSwingTime( const gentity_t *ent, int *flank )
+{
+	if ( !ent || ent->s.number < 0 || ent->s.number >= MAX_GENTITIES )
+	{
+		return -1;
+	}
+	const int since = s_flankSince[ent->s.number];
+	if ( !since || since > level.time )
+	{
+		return -1;
+	}
+	if ( flank )
+	{
+		*flank = s_flankNow[ent->s.number];
+	}
+	return level.time - since;
 }
 
 //swings in a row a fighter's guard has stopped (lapses after 3 s without one). An NPC that has
@@ -2910,11 +2947,20 @@ non-directional are the centre.
 */
 int WP_SaberSwingFlank( int saberMove )
 {
-	if ( saberMove < LS_A_TL2BR || saberMove > LS_A_T2B )
+	int quad;
+	if ( saberMove >= LS_A_TL2BR && saberMove <= LS_A_T2B )
+	{
+		quad = saberMoveData[saberMove].startQuad;
+	}
+	else if ( saberMove >= 0 && saberMove < LS_MOVE_MAX && ( PM_SaberInStart( saberMove ) || PM_SaberInTransition( saberMove ) ) )
+	{//a wind-up or a turn into the next swing: where it ends is where that swing starts
+		quad = saberMoveData[saberMove].endQuad;
+	}
+	else
 	{
 		return SWING_FLANK_CENTRE;
 	}
-	switch ( saberMoveData[saberMove].startQuad )
+	switch ( quad )
 	{
 	case Q_TL:
 	case Q_L:
@@ -2957,6 +3003,25 @@ int WP_SaberFlankGuardedAt( const gentity_t *attacker, const gentity_t *defender
 		return 0;
 	}
 	return s_flankAt[a][flank];
+}
+
+//the side of the last swing this defender's guard stopped (from any attacker), and when; -1 = none
+int WP_SaberLastParryFlank( const gentity_t *defender, int *parryTime )
+{
+	if ( !defender || defender->s.number < 0 || defender->s.number >= MAX_GENTITIES )
+	{
+		return -1;
+	}
+	const int d = defender->s.number;
+	if ( !s_sideTime[d] || s_sideTime[d] > level.time )
+	{
+		return -1;
+	}
+	if ( parryTime )
+	{
+		*parryTime = s_sideTime[d];
+	}
+	return WP_SaberSwingFlank( s_sideMove[d] );
 }
 
 static void WP_SaberNoteFlankGuarded( const gentity_t *attacker, const gentity_t *defender, int saberMove )

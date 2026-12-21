@@ -4374,6 +4374,41 @@ static int Jedi_GuardReactionMs( gentity_t *npc )
 	return reaction[Q_max( 1, Q_min( 5, AI_JediBlockSkill( npc ) ) ) - 1] + ( TIMER_Done( npc, "woundArm" ) ? 0 : 150 );
 }
 
+/*
+Jedi_SideSwitch (saber rules, NPC guard side memory)
+
+A guard remembers the side of its last parry for 0.9 s. A swing that comes at another side within
+that time takes longer to meet: +150 / 100 / 50 ms (blockSkill 1-2 / 3-4 / 5) on top of the
+reaction, counted from the start of that swing (its wind-up or the turn into it). Returns the ms
+the guard still needs (0 = no switch, or late enough); *from / *to: the two sides, for the log.
+*/
+static int Jedi_SideSwitchWait( gentity_t *npc, gentity_t *attacker, int *from, int *to )
+{
+	int flank = SWING_FLANK_CENTRE, parryTime = 0;
+	const int thisSwing = WP_SaberThisSwingTime( attacker, &flank );
+	const int last = WP_SaberLastParryFlank( npc, &parryTime );
+	if ( thisSwing < 0 || last < 0 || last == flank )
+	{
+		return 0;
+	}
+	const int swingStart = level.time - thisSwing;
+	if ( swingStart - parryTime > 900 || swingStart < parryTime )
+	{//the parry is forgotten, or this swing began before it (the same exchange)
+		return 0;
+	}
+	const int skill = Q_max( 1, Q_min( 5, AI_JediBlockSkill( npc ) ) );
+	const int extra = skill >= 5 ? 50 : ( skill >= 3 ? 100 : 150 );
+	if ( from )
+	{
+		*from = last;
+	}
+	if ( to )
+	{
+		*to = flank;
+	}
+	return Q_max( 0, Jedi_GuardReactionMs( npc ) + extra - thisSwing );
+}
+
 //g_debugBlock (WP_NoteGuardFail, wp_saber.cpp): why this NPC's guard wasn't up for the player's swing
 const char *Jedi_GuardDownReason( gentity_t *npc, gentity_t *attacker )
 {
@@ -4393,6 +4428,14 @@ const char *Jedi_GuardDownReason( gentity_t *npc, gentity_t *attacker )
 		|| PM_SaberInSpecialAttack( ps->torsoAnim ) )
 	{
 		Com_sprintf( why, sizeof( why ), "mid-swing of his own (%s)", saberMoveData[ps->saberMove].name );
+		return why;
+	}
+	int from = 0, to = 0;
+	const int sideWait = Jedi_SideSwitchWait( npc, attacker, &from, &to );
+	if ( sideWait > 0 )
+	{
+		Com_sprintf( why, sizeof( why ), "side switch: your swing came at %s, he last guarded %s (needs %d ms more)",
+			WP_SaberFlankName( to ), WP_SaberFlankName( from ), sideWait );
 		return why;
 	}
 	const int since = WP_SaberSwingRunTime( attacker );
@@ -4528,6 +4571,15 @@ static void Jedi_GuardReact( float enemy_dist )
 	const int since = WP_SaberSwingRunTime( NPC->enemy );
 	if ( since < 0 || enemy_dist > 256.0f )
 	{//not swinging, or too far off to be swinging at me
+		return;
+	}
+	if ( Jedi_SideSwitchWait( NPC, NPC->enemy, NULL, NULL ) > 0 )
+	{//a swing at the other side from the last parry: the guard held for the old side doesn't cover
+	 //it, and the blade is still on its way across
+		if ( NPC->client->ps.saberBlockingTime > level.time )
+		{
+			NPC->client->ps.saberBlockingTime = level.time;
+		}
 		return;
 	}
 	if ( since < Jedi_GuardReactionMs( NPC ) )

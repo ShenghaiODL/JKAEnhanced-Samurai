@@ -264,6 +264,8 @@ enum { SWING_FLANK_CENTRE = 0, SWING_FLANK_RIGHT = 1, SWING_FLANK_LEFT = 2 };	//
 extern int WP_SaberSwingFlank( int saberMove );
 extern const char *WP_SaberFlankName( int flank );	// "your right" / "your left" / "the centre"
 extern int WP_SaberFlankGuardedAt( const gentity_t *attacker, const gentity_t *defender, int flank );	// level.time, 0 = never
+extern int WP_SaberThisSwingTime( const gentity_t *ent, int *flank );	// ms since the swing on its way began, -1 = none
+extern int WP_SaberLastParryFlank( const gentity_t *defender, int *parryTime );	// -1 = none
 extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );	// a repeat of the last swing's side, within g_saberReadMemory
 extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause, qboolean noCut = qfalse );	// the opener half of OpenBy
 extern void WP_SaberFreeOpenerThink( gentity_t *ent );	// frees an opener out of its bounce
