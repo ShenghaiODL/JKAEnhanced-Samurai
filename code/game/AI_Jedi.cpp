@@ -6178,14 +6178,19 @@ static int Jedi_PhraseSwing( const saberStyleSheet_t *sheet, int move )
 
 //which phrase to open the next burst with: the one whose first swing comes at the side the enemy
 //guarded least recently (never guarded counts as oldest). Ties go to the next one in turn, so it
-//stays learnable and has no dice. flank / guardedAt: what was picked, for the log.
-static int Jedi_PhrasePick( const saberStyleSheet_t *sheet, int last, int *flank, int *guardedAt )
+//stays learnable and has no dice. avoid: a phrase not to pick (it has opened twice in a row), or -1.
+//flank / guardedAt: what was picked, for the log.
+static int Jedi_PhrasePick( const saberStyleSheet_t *sheet, int last, int avoid, int *flank, int *guardedAt )
 {
 	int best = ( last + 1 ) % sheet->numPhrases;
 	int bestAt = -1;
 	for ( int i = 1; i <= sheet->numPhrases; i++ )
 	{
 		const int k = ( last + i ) % sheet->numPhrases;
+		if ( k == avoid && sheet->numPhrases > 1 )
+		{
+			continue;
+		}
 		const int f = WP_SaberSwingFlank( Jedi_PhraseSwing( sheet, sheet->phrase[k][0] ) );
 		const int at = WP_SaberFlankGuardedAt( NPC, NPC->enemy, f );
 		if ( bestAt < 0 || at < bestAt )
@@ -6354,7 +6359,12 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 		ps->saberBlocked = BLOCKED_NONE;
 	}
 	int flank = SWING_FLANK_CENTRE, guardedAt = 0;
-	s_phraseIdx[n] = Jedi_PhrasePick( sheet, s_phraseIdx[n], &flank, &guardedAt );
+	static int s_phraseRepeat[MAX_GENTITIES];	//how many times in a row s_phraseIdx has opened
+	const int avoid = s_phraseRepeat[n] >= 2 ? s_phraseIdx[n] : -1;//no third time in a row: while you swing
+	 //instead of guarding, the side memory never moves and it would open the same way every time
+	const int pick = Jedi_PhrasePick( sheet, s_phraseIdx[n], avoid, &flank, &guardedAt );
+	s_phraseRepeat[n] = ( pick == s_phraseIdx[n] ) ? s_phraseRepeat[n] + 1 : 1;
+	s_phraseIdx[n] = pick;
 	s_phraseLen[n] = sheet->phraseLen[s_phraseIdx[n]];
 	if ( Jedi_ChargeStage( NPC ) == 2 )
 	{//the charge ends with one swing
@@ -6374,9 +6384,10 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 	g_saberPhraseNextTime[n] = level.time;
 	if ( d_saberCombat->integer || ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) ) )
 	{//(was debug builds only, so it never showed in the logs)
-		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): phrase %d (%d swings) opens on %s (%s)%s\n", level.time, NPC->NPC_type, n, s_phraseIdx[n], s_phraseLen[n],
+		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): phrase %d (%d swings) opens on %s (%s)%s%s\n", level.time, NPC->NPC_type, n, s_phraseIdx[n], s_phraseLen[n],
 			WP_SaberFlankName( flank ), guardedAt ? va( "you last guarded it %d ms ago", level.time - guardedAt ) : "never guarded there",
-			answer ? ( WP_SaberOpenTime( enemy ) > 0 ? ", you are Open" : ", answering stopped swings" ) : "" );
+			answer ? ( WP_SaberOpenTime( enemy ) > 0 ? ", you are Open" : ", answering stopped swings" ) : "",
+			avoid >= 0 ? va( " (not phrase %d a third time)", avoid ) : "" );
 	}
 	return qtrue;
 }
@@ -7259,6 +7270,12 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	ucmd.forwardmove = 0;
 	VectorClear( ps->moveDir );
 	ucmd.buttons |= BUTTON_WALKING;
+	//standoff walk-in with a dead zone: once walking in it keeps going to 24, once holding it waits for
+	//36 (one line at 32 made it stutter walk / stop / walk at the edge)
+	static qboolean s_standWalk[MAX_GENTITIES];
+	const int		bandN = NPC->s.number;
+	const float		walkInPast = s_standWalk[bandN] ? 24.0f : 36.0f;
+	s_standWalk[bandN] = qfalse;
 	//JKEnhanced: the duel travels. Whoever has the attack steps in with each swing; the one guarding
 	//gives ground at a walk; after a burst every fighter steps back while following through, blade out wide,
 	//so the cut that answers it lands shallow or on an arm rather than through the chest.
@@ -7310,12 +7327,13 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		ucmd.forwardmove = -127;
 		Jedi_StandoffLog( 1, enemy_dist );
 	}
-	else if ( enemy_dist > 32.0f )
+	else if ( enemy_dist > walkInPast )
 	{//standoff: come back to the edge
 		if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
 		{
 			ucmd.forwardmove = 127;
 		}
+		s_standWalk[bandN] = qtrue;
 		Jedi_StandoffLog( 3, enemy_dist );
 	}
 	else if ( !PM_SaberInAttack( ps->saberMove ) && !PM_SaberInStart( ps->saberMove )

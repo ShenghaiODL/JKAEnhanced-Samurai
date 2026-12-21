@@ -9531,6 +9531,7 @@ Not saved: the AI asks again every think.
 */
 int g_saberPhraseNext[MAX_GENTITIES];
 int g_saberPhraseNextTime[MAX_GENTITIES];
+static int s_pmPhraseGaveTime[MAX_GENTITIES];	//debug: when the AI's phrase last picked an NPC's swing
 
 static saberMoveName_t PM_NPCPhraseAttack( void )
 {
@@ -9544,6 +9545,7 @@ static saberMoveName_t PM_NPCPhraseAttack( void )
 	g_saberPhraseNext[n] = LS_NONE;
 	if ( want >= LS_A_TL2BR && want <= LS_A_T2B && age >= 0 && age <= 500 )
 	{
+		s_pmPhraseGaveTime[n] = level.time;
 		return (saberMoveName_t)want;
 	}
 	return LS_NONE;
@@ -9590,6 +9592,21 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 	if ( (pm->ps->eFlags&EF_HELD_BY_WAMPA) )
 	{//no anim
 		return;
+	}
+
+	if ( d_saberCombat->integer && pm->gent && pm->gent->NPC && pm->ps->clientNum >= MAX_CLIENTS
+		&& newMove != pm->ps->saberMove
+		&& ( PM_SaberInStart( newMove )
+			|| ( PM_SaberInAttack( newMove ) && !PM_SaberInAttack( pm->ps->saberMove ) && !PM_SaberInStart( pm->ps->saberMove ) ) ) )
+	{//debug: what started this NPC swing - its phrase, the attack button, or a chain queued in saberMoveNext
+		const int n = pm->gent->s.number;
+		Com_Printf( "[%d] NPC SWING %s (%d): %s -> %s | phrase picked it: %s | attack button: %s%s | queued next: %s\n",
+			level.time, pm->gent->NPC_type, n,
+			saberMoveData[pm->ps->saberMove].name, saberMoveData[newMove].name,
+			( s_pmPhraseGaveTime[n] == level.time ) ? "yes" : "no",
+			( pm->cmd.buttons & BUTTON_ATTACK ) ? "down" : "up",
+			( pm->ps->pm_flags & PMF_ATTACK_HELD ) ? " (held)" : "",
+			saberMoveData[pm->ps->saberMoveNext].name );
 	}
 
 	if ( cg_debugSaber.integer&0x01 && (newMove != LS_READY) )
@@ -13312,7 +13329,13 @@ void PM_WeaponLightsaber(void)
 				{//NPCs must play sequential attack
 					//going into another attack...
 					//allow endless chaining in level 1 attacks, several in level 2 and only one or a few in level 3
-					if ( PM_SaberKataDone( LS_NONE, LS_NONE ) )
+					if ( WP_SaberRules() )
+					{//JKEnhanced saber rules: a stopped swing goes back to ready, as the player's does. The next
+					 //swing comes from the phrase (which presses attack) - before, this chained on its own forever
+					 //(Fast), straight through a break-off
+						newmove = saberMoveData[curmove].chain_idle;
+					}
+					else if ( PM_SaberKataDone( LS_NONE, LS_NONE ) )
 					{//done with this kata, must return to ready before attack again
 						newmove = saberMoveData[curmove].chain_idle;
 					}
