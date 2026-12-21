@@ -7006,7 +7006,7 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	VectorClear( ps->moveDir );
 	ucmd.buttons |= BUTTON_WALKING;
 	//JKEnhanced: the duel travels. Whoever has the attack steps in with each swing; the one guarding
-	//gives ground at a walk; a skilled fighter steps back while following through, blade out wide,
+	//gives ground at a walk; after a burst every fighter steps back while following through, blade out wide,
 	//so the cut that answers it lands shallow or on an arm rather than through the chest.
 	const int		phrase = Jedi_PhraseState( NPC );
 	const qboolean	theySwing = (qboolean)( WP_SaberSwingRunTime( NPC->enemy ) >= 0 );
@@ -7014,8 +7014,9 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	{//back at the edge after breaking off
 		Jedi_BrokeOffClear( NPC );
 	}
-	if ( phrase == 1 && AI_JediBlockSkill( NPC ) >= 3 && enemy_dist < 24.0f )
-	{//giving ground in the follow-through
+	if ( phrase == 1 && enemy_dist < 16.0f )
+	{//giving ground in the follow-through, back to the edge of reach (every NPC; skill only sets when
+	 //the guard comes back up)
 		ucmd.forwardmove = -127;
 	}
 	else if ( phrase == 2 && enemy_dist > -16.0f )
