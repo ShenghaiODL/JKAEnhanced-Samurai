@@ -459,7 +459,7 @@ Cmd_DebugLog_f (JKEnhanced)
 One switch for the combat and AI debug lines.
   debuglog          toggle
   debuglog on|off
-  debuglog <entnum> on, but the per-NPC AI lines (d_aiLog, d_nerveLog) follow only that NPC
+  debuglog <entnum> on, but the per-NPC AI lines (d_aiLog, d_nerveLog, d_jediMove) follow only that NPC
 Also sets logfile 2: everything printed goes to qconsole.log as it happens (no condump needed).
 Leaves out the cvars that change behaviour (g_debugSaberLock, g_debugMelee) or print every frame.
 ==================
@@ -468,7 +468,7 @@ static void Cmd_DebugLog_f( void )
 {
 	static const char *flags[] = { "g_debugBlock", "g_debugDamage", "g_debugForce", "g_debugParry",
 		"d_saberCombat", "d_jediStall", "d_aiDebug" };
-	static const char *perNPC[] = { "d_aiLog", "d_nerveLog" };
+	static const char *perNPC[] = { "d_aiLog", "d_nerveLog", "d_jediMove" };
 	const int numFlags = sizeof( flags ) / sizeof( flags[0] );
 	const int numPerNPC = sizeof( perNPC ) / sizeof( perNPC[0] );
 

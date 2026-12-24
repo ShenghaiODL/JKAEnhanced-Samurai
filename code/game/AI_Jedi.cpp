@@ -31,6 +31,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_functions.h"
 #include "g_difficulty.h"
 #include "AI_Engage.h"
+#include "AI_JediTrace.h"
 
 //Externs
 extern qboolean G_ValidEnemy( gentity_t *self, gentity_t *enemy );
@@ -873,6 +874,10 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 	//Do a simple check
 	if ( trace.allsolid || trace.startsolid )
 	{//inside solid
+		if ( JM_On() )
+		{
+			JM_Blocked( "starts inside something" );
+		}
 		return qfalse;
 	}
 
@@ -884,6 +889,12 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 		}
 		else
 		{
+			if ( JM_On() )
+			{
+				const gentity_t *hit = &g_entities[trace.entityNum];
+				JM_Blocked( trace.entityNum == ENTITYNUM_WORLD ? "a wall"
+					: va( "entity %d (%s)", trace.entityNum, hit->NPC_type ? hit->NPC_type : ( hit->classname ? hit->classname : "?" ) ) );
+			}
 			return qfalse;
 		}
 	}
@@ -911,6 +922,11 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 			continue;
 		}
 		//no floor here! (or a long drop?)
+		if ( JM_On() )
+		{
+			JM_Blocked( va( "no floor within %.0f below, %.0f of %.0f units along (you're %.1f higher)", drop, i, dist,
+				dest[2] - NPC->currentOrigin[2] ) );
+		}
 		return qfalse;
 	}
 	//we made it!
@@ -1166,6 +1182,7 @@ static void Jedi_StartBackOff( void )
 
 static qboolean Jedi_Retreat( void )
 {
+	JM_WantBack();//(d_jediMove log)
 	if ( !TIMER_Done( NPC, "noRetreat" ) )
 	{//don't actually move
 		return qfalse;
@@ -4491,6 +4508,7 @@ static void Jedi_ChargeThink( float enemy_dist )
 	 //(no running on into your body while the swing waits)
 		return;
 	}
+	JM_Own();
 	NPC_FaceEnemy( qtrue );
 	VectorClear( ps->moveDir );//(the nav's steering: the charge goes straight at you)
 	ucmd.upmove = 0;
@@ -5795,7 +5813,9 @@ static void Jedi_TimersApply( void )
 		}
 	}
 
+	JM_Mark( JM_TIMERSAPPLY );
 	Jedi_DebounceDirectionChanges();
+	JM_Mark( JM_DEBOUNCE );
 
 	if ( !TIMER_Done( NPC, "gripping" ) )
 	{//FIXME: what do we do if we ran out of power?  NPC's can't?
@@ -7266,6 +7286,7 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	}
 	if ( (ps->forcePowersActive&(1<<FP_LIGHTNING)) && !TIMER_Done( NPC, "holdLightning" ) )
 	{//casting lightning: stand still and cast, then walk in (the chase used to walk her at you mid-cast)
+		JM_Own();
 		ucmd.upmove = 0;
 		ucmd.rightmove = 0;
 		ucmd.forwardmove = 0;
@@ -7278,6 +7299,7 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	{//not in an exchange
 		return;
 	}
+	JM_Own();
 	ucmd.upmove = 0;
 	ucmd.rightmove = 0;
 	ucmd.forwardmove = 0;
@@ -7383,17 +7405,22 @@ static void Jedi_Combat( void )
 	float	enemy_dist, enemy_movespeed;
 	trace_t	trace;
 
+	JM_Begin( NPC );
 	//See where enemy will be 300 ms from now
 	Jedi_SetEnemyInfo( enemy_dest, enemy_dir, &enemy_dist, enemy_movedir, &enemy_movespeed, 300 );
 
 	//Answer their Force use first (by skill), then: what are we trying to do in this fight? (AI_JediBrain.cpp)
 	AI_JediCounterForce( NPC, enemy_dist );
+	JM_Mark( JM_COUNTERFORCE );
 	const int jediTactic = AI_JediTactic( NPC, enemy_dist );
 	Jedi_TacticAggression( jediTactic );
+	JM_Tactic( jediTactic, enemy_dist );
+	JM_Mark( JM_TACTIC );
 
 	if ( NPC_Jumping( ) )
 	{//I'm in the middle of a jump, so just see if I should attack
 		Jedi_AttackDecide( enemy_dist );
+		JM_Mark( JM_ATTACKDECIDE );
 		return;
 	}
 
@@ -7458,6 +7485,8 @@ static void Jedi_Combat( void )
 				}
 				if ( Jedi_Hunt() && !(NPCInfo->aiFlags&NPCAI_BLOCKED) )//FIXME: have to do this because they can ping-pong forever
 				{//can macro-navigate to him
+					JM_Mark( JM_HUNT );
+					JM_Chase();
 					if ( enemy_dist < 384 && !Q_irand( 0, 10 ) && NPCInfo->blockedSpeechDebounceTime < level.time && jediSpeechDebounceTime[NPC->client->playerTeam] < level.time && !NPC_ClearLOS( NPC->enemy ) )
 					{
 						G_AddVoiceEvent( NPC, Q_irand( EV_JLOST1, EV_JLOST3 ), 3000 );
@@ -7495,14 +7524,18 @@ static void Jedi_Combat( void )
 		}
 		//else, we can see him or we can't track him at all
 
+		JM_Mark( JM_HUNT );
 		//every few seconds, decide if we should we advance or retreat?
 		Jedi_CombatTimersUpdate( enemy_dist );
+		JM_Mark( JM_TIMERSUPDATE );
 
 		//We call this even if lost enemy to keep him moving and to update the taunting behavior
 		//maintain a distance from enemy appropriate for our aggression level
 		Jedi_CombatDistance( enemy_dist );
+		JM_Mark( JM_DISTANCE );
 		//and whatever the tactic needs on top (circle, back off, the opener/throw/taunt)
 		Jedi_TacticMove( jediTactic, enemy_dist );
+		JM_Mark( JM_TACTICMOVE );
 	}
 
 	//if ( !enemy_lost )
@@ -7540,11 +7573,14 @@ static void Jedi_Combat( void )
 	{//do we need to do any evasion for other kinds of enemies?
 	}
 
+	JM_Mark( JM_EVASION );
 	//apply strafing/walking timers, etc.
 	Jedi_TimersApply();
 	//JKEnhanced saber rules: in an exchange, hold the distance band (no hops or back-offs)
 	Jedi_DuelBand( jediTactic, enemy_dist );
+	JM_Mark( JM_DUELBAND );
 	Jedi_ChargeThink( enemy_dist );
+	JM_Mark( JM_CHARGE );
 
 	if ( TIMER_Done( NPC, "allyJediDelay" ) )
 	{
@@ -7554,11 +7590,14 @@ static void Jedi_Combat( void )
 			//see if we can attack
 			if ( !Jedi_AttackDecide( enemy_dist ) )
 			{//we're not attacking, decide what else to do
+				JM_Mark( JM_ATTACKDECIDE );
 				Jedi_CombatIdle( enemy_dist );
+				JM_Mark( JM_IDLE );
 				//FIXME: lower aggression when actually strike offensively?  Or just when do damage?
 			}
 			else
 			{//we are attacking
+				JM_Mark( JM_ATTACKDECIDE );
 				//stop taunting
 				TIMER_Set( NPC, "taunting", -level.time );
 			}
@@ -7576,10 +7615,13 @@ static void Jedi_Combat( void )
 		}
 	}
 
+	JM_Mark( JM_FIREDECIDE );
 	//Check for certain enemy special moves
 	Jedi_CheckEnemyMovement( enemy_dist );
+	JM_Mark( JM_ENEMYMOVE );
 	//Make sure that we don't jump off ledges over long drops
 	Jedi_CheckJumps();
+	JM_Mark( JM_JUMPS );
 	//Just make sure we don't strafe into walls or off cliffs
 
 	if ( VectorCompare( NPC->client->ps.moveDir, vec3_origin )//stomped the NAV system's moveDir
@@ -7598,6 +7640,7 @@ static void Jedi_Combat( void )
 		TIMER_Set( NPC, "strafeLeft", 0 );
 		TIMER_Set( NPC, "strafeRight", 0 );
 	}
+	JM_Mark( JM_MOVEDIRCLEAR );
 }
 
 
@@ -8656,6 +8699,7 @@ static void Jedi_Attack( void )
 		}
 	}
 
+	JM_Mark( JM_NOCHASE );
 	//NOTE: for now, we clear ucmd.forwardmove & ucmd.rightmove while in air to avoid jumps going awry...
 	if ( NPC->client->ps.groundEntityNum == ENTITYNUM_NONE )
 	{//don't push while in air, throws off jumps!
@@ -8665,10 +8709,12 @@ static void Jedi_Attack( void )
 		VectorClear( NPC->client->ps.moveDir );
 	}
 
+	JM_Mark( JM_AIRBORNE );
 	if ( !TIMER_Done( NPC, "duck" ) )
 	{
 		ucmd.upmove = -127;
 	}
+	JM_Mark( JM_DUCK );
 
 	if ( NPC->client->NPC_class != CLASS_BOBAFETT
 		&& (NPC->client->NPC_class != CLASS_REBORN || NPC->s.weapon == WP_SABER)
@@ -8691,6 +8737,7 @@ static void Jedi_Attack( void )
 				AI_JediForceLog( NPC, "holds a swing - an ally is in the way" );
 			}
 		}
+		JM_Mark( JM_ALLYARC );
 	}
 
 	if( (NPCInfo->scriptFlags&SCF_DONT_FIRE) //not allowed to attack
@@ -8829,6 +8876,7 @@ static void Jedi_Attack( void )
 			NPC->client->ps.speed = NPCInfo->stats.runSpeed;
 		}
 	}
+	JM_Mark( JM_TAIL );
 }
 
 qboolean Rosh_BeingHealed( gentity_t *self )
