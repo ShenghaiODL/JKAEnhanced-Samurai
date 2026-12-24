@@ -924,8 +924,13 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 		//no floor here! (or a long drop?)
 		if ( JM_On() )
 		{
-			JM_Blocked( va( "no floor within %.0f below, %.0f of %.0f units along (you're %.1f higher)", drop, i, dist,
-				dest[2] - NPC->currentOrigin[2] ) );
+			//look further down, so the log shows how close the floor really was
+			trace_t	floorTr;
+			VectorCopy( start, end );
+			end[2] -= 512;
+			gi.trace( &floorTr, start, mins, NPC->maxs, end, NPC->s.number, NPC->clipmask, (EG2_Collision)0, 0 );
+			JM_Blocked( va( "no floor within %.0f below, %.0f of %.0f units along (floor is %.3f below, you're %.3f higher)", drop, i, dist,
+				floorTr.fraction * 512, dest[2] - NPC->currentOrigin[2] ) );
 		}
 		return qfalse;
 	}
