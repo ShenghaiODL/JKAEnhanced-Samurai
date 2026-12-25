@@ -860,8 +860,11 @@ static qboolean Jedi_BattleTaunt( void )
 MOVEMENT
 ==========================================================================================
 */
-static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
+static int	s_pathHit;	//what the last Jedi_ClearPathToSpot ran into (ENTITYNUM_NONE = nothing solid)
+static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum, qboolean ignoreBodies = qfalse )
 {
+	const int	mask = ignoreBodies ? ( NPC->clipmask & ~CONTENTS_BODY ) : NPC->clipmask;
+	s_pathHit = ENTITYNUM_NONE;
 	trace_t	trace;
 	vec3_t	mins, start, end, dir;
 	float	dist, drop;
@@ -869,7 +872,7 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 	//Offset the step height
 	VectorSet( mins, NPC->mins[0], NPC->mins[1], NPC->mins[2] + STEPSIZE );
 
-	gi.trace( &trace, NPC->currentOrigin, mins, NPC->maxs, dest, NPC->s.number, NPC->clipmask, (EG2_Collision)0, 0 );
+	gi.trace( &trace, NPC->currentOrigin, mins, NPC->maxs, dest, NPC->s.number, mask, (EG2_Collision)0, 0 );
 
 	//Do a simple check
 	if ( trace.allsolid || trace.startsolid )
@@ -883,6 +886,7 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 
 	if ( trace.fraction < 1.0f )
 	{//hit something
+		s_pathHit = trace.entityNum;
 		if ( impactEntNum != ENTITYNUM_NONE && trace.entityNum == impactEntNum )
 		{//hit what we're going after
 			return qtrue;
@@ -916,7 +920,7 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 		VectorMA( NPC->currentOrigin, i, dir, start );
 		VectorCopy( start, end );
 		end[2] -= drop;
-		gi.trace( &trace, start, mins, NPC->maxs, end, NPC->s.number, NPC->clipmask, (EG2_Collision)0, 0 );//NPC->mins?
+		gi.trace( &trace, start, mins, NPC->maxs, end, NPC->s.number, mask, (EG2_Collision)0, 0 );//NPC->mins?
 		if ( trace.fraction < 1.0f || trace.allsolid || trace.startsolid )
 		{//good to go
 			continue;
@@ -928,7 +932,7 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 			trace_t	floorTr;
 			VectorCopy( start, end );
 			end[2] -= 512;
-			gi.trace( &floorTr, start, mins, NPC->maxs, end, NPC->s.number, NPC->clipmask, (EG2_Collision)0, 0 );
+			gi.trace( &floorTr, start, mins, NPC->maxs, end, NPC->s.number, mask, (EG2_Collision)0, 0 );
 			JM_Blocked( va( "no floor within %.0f below, %.0f of %.0f units along (floor is %.3f below, you're %.3f higher)", drop, i, dist,
 				floorTr.fraction * 512, dest[2] - NPC->currentOrigin[2] ) );
 		}
@@ -4306,6 +4310,8 @@ static int	s_chargeNext[MAX_GENTITIES];		//no new charge before this
 static int	s_chargeCount[MAX_GENTITIES];
 static int	s_chargeThink[MAX_GENTITIES];		//last time Jedi_ChargeThink ran for it
 
+static int	s_allyInWay[MAX_GENTITIES];		//an ally stood between us in the think at this time
+
 //a trade clash (wp_saber.cpp) ends the NPC's phrase: both blades bounce, nobody keeps the initiative
 void Jedi_PhraseBreak( gentity_t *npc )
 {
@@ -6485,6 +6491,11 @@ static qboolean Jedi_PhraseThink( qboolean tacticAllows, qboolean inRange )
 		Jedi_WaitLog( 6, "two others are on you" );
 		return qfalse;
 	}
+	if ( s_allyInWay[n] == level.time )
+	{//going round them first (Jedi_KeepsDistanceRules)
+		Jedi_WaitLog( 9, "an ally is between us" );
+		return qfalse;
+	}
 	if ( !answer )
 	{
 		if ( !tacticAllows )
@@ -7385,6 +7396,118 @@ static float Jedi_ReachDistNow( void )
 	return Jedi_ReachDist( NPC );
 }
 
+/*
+Stepping around things up close (JKEnhanced saber rules)
+
+A blocked step used to be dropped: they stood still with a wall behind them, and turned round at a
+ledge. Now they try diagonally, then sideways, and stay with that side so they don't flip back and forth.
+*/
+static int	s_aroundSide[MAX_GENTITIES];	//-1 left, 1 right
+static int	s_aroundTime[MAX_GENTITIES];	//last used
+
+static qboolean Jedi_IsAlly( int entNum )
+{
+	if ( entNum < 0 || entNum >= ENTITYNUM_WORLD )
+	{
+		return qfalse;
+	}
+	const gentity_t *e = &g_entities[entNum];
+	return (qboolean)( e != NPC && e != NPC->enemy && e->inuse && e->client && e->health > 0
+		&& e->client->playerTeam == NPC->client->playerTeam );
+}
+
+static qboolean Jedi_AroundFresh( int n )
+{
+	return (qboolean)( s_aroundSide[n] && level.time >= s_aroundTime[n] && level.time - s_aroundTime[n] < 1500 );
+}
+
+static void Jedi_AroundUse( int n, int side )
+{
+	s_aroundSide[n] = side;
+	s_aroundTime[n] = level.time;
+}
+
+//the step they wanted is blocked: try the ways next to it. Going forward, only round an ally.
+static qboolean Jedi_StepAround( int fwd, int right, int blockedBy )
+{
+	const int n = NPC->s.number;
+	const qboolean ally = Jedi_IsAlly( blockedBy );
+	if ( s_allyInWay[n] != level.time && !( fwd < 0 ) && !( fwd > 0 && ally ) )
+	{//(a plain side-step just stops)
+		return qfalse;
+	}
+	const qboolean	keep = Jedi_AroundFresh( n );
+	const int		side = keep ? s_aroundSide[n] : ( right ? ( right > 0 ? 1 : -1 ) : ( ( n & 1 ) ? 1 : -1 ) );
+	const int		f = fwd > 0 ? 127 : ( fwd < 0 ? -127 : 0 );
+	//keeping a side: all of it before the other. Otherwise both diagonals come first
+	const int		tries[4][2] = { { f, side }, { keep ? 0 : f, keep ? side : -side }, { keep ? f : 0, keep ? -side : side }, { 0, -side } };
+	for ( int i = 0; i < 4; i++ )
+	{
+		if ( NPC_MoveDirClear( tries[i][0], tries[i][1] * 127, qfalse ) )
+		{
+			ucmd.forwardmove = tries[i][0];
+			ucmd.rightmove = tries[i][1] * 127;
+			Jedi_AroundUse( n, tries[i][1] );
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+//any way out: back, diagonally back, or sideways
+static qboolean Jedi_HasWayBack( void )
+{
+	return (qboolean)( NPC_MoveDirClear( -127, 0, qfalse )
+		|| NPC_MoveDirClear( -127, 127, qfalse ) || NPC_MoveDirClear( -127, -127, qfalse )
+		|| NPC_MoveDirClear( 0, 127, qfalse ) || NPC_MoveDirClear( 0, -127, qfalse ) );
+}
+
+//no straight line to the enemy: qtrue = stay with the distance rules anyway, qfalse = go and find a way there
+static qboolean Jedi_KeepsDistanceRules( vec3_t enemyDest, float enemy_dist, int tactic )
+{
+	const int hit = s_pathHit;
+	const playerState_t *ps = &NPC->client->ps;
+	if ( !WP_SaberRules() || !NPC->enemy->client || ps->weapon != WP_SABER || ps->saberInFlight )
+	{
+		return qfalse;
+	}
+	if ( Jedi_Defending( NPC ) )
+	{//giving ground after a perfect parry
+		return qtrue;
+	}
+	const playerState_t *eps = &NPC->enemy->client->ps;
+	if ( eps->weapon != WP_SABER || eps->saberInFlight || !Jedi_IsAlly( hit )
+		|| ps->groundEntityNum == ENTITYNUM_NONE
+		|| fabs( NPC->enemy->currentOrigin[2] - NPC->currentOrigin[2] ) > 48.0f )
+	{
+		return qfalse;
+	}
+	const float maxDist = ( tactic == JT_KEEP_DISTANCE || tactic == JT_RECOVER ) ? 160.0f : 96.0f;//(96: where Jedi_DuelBand takes over)
+	if ( Q_min( enemy_dist, Jedi_ReachDistNow() ) > maxDist
+		|| !Jedi_ClearPathToSpot( enemyDest, NPC->enemy->s.number, qtrue ) )
+	{//too far, or there's a wall or a drop as well
+		return qfalse;
+	}
+	const int n = NPC->s.number;
+	const gentity_t *ally = &g_entities[hit];
+	s_allyInWay[n] = level.time;
+	if ( !Jedi_AroundFresh( n ) )
+	{//pass on the side the ally isn't on
+		vec3_t toEnemy, toAlly;
+		VectorSubtract( NPC->enemy->currentOrigin, NPC->currentOrigin, toEnemy );
+		VectorSubtract( ally->currentOrigin, NPC->currentOrigin, toAlly );
+		const float left = toEnemy[0] * toAlly[1] - toEnemy[1] * toAlly[0];//(> 0: the ally is on the left)
+		Jedi_AroundUse( n, left > 0.0f ? 1 : -1 );
+	}
+	if ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) && TIMER_Done( NPC, "jediAroundLog" ) )
+	{
+		TIMER_Set( NPC, "jediAroundLog", 1000 );
+		gi.Printf( "[%d] JEDI %s (%d): goes round %s, keeps its distance (%s, dist %.0f)\n", level.time, NPC->NPC_type, n,
+			ally->NPC_type ? ally->NPC_type : "an ally", s_aroundSide[n] > 0 ? "right" : "left", enemy_dist );
+	}
+	return qtrue;
+}
+
 //d_aiLog: the standoff's movement, once per change (1 steps back, 2 holds the edge, 3 walks in,
 //4 walks in to attack, 5 presses in with the phrase, 6 gives ground after a perfect parry), with who is closing the gap
 static void Jedi_StandoffLog( int state, float enemy_dist )
@@ -7433,12 +7556,12 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		&& !(ps->forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN))) )
 	{//perfect-parried: run back to 24 past reach, walk out to 42, side-step there; back again inside 30.
 	 //Never walks in. (Running all the way she coasted to 80, and past 48 she lightnings a held guard.)
-	 //A wall or a drop behind: the move check at the end stops it, and it guards there.
+	 //A wall or a drop behind: the move check at the end steps around it (Jedi_StepAround).
 		static qboolean s_backing[MAX_GENTITIES];
 		const int	dn = NPC->s.number;
 		const float	gap = Jedi_ReachDistNow();
 		s_backing[dn] = (qboolean)( gap < ( s_backing[dn] ? 42.0f : 30.0f ) );
-		if ( gap < 0.0f && !NPC_MoveDirClear( -127, 0, qfalse ) )
+		if ( gap < 0.0f && !Jedi_HasWayBack() )
 		{//in reach and no way back (Jedi_DefendThink pushes you off if it lasts)
 			if ( !s_defendStuck[dn] )
 			{
@@ -7595,6 +7718,11 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 			ucmd.rightmove = 127;
 		}
 	}
+	if ( s_allyInWay[bandN] == level.time && ucmd.forwardmove >= 0 && phrase != 1 && !( phrase == 0 && theySwing ) )
+	{//an ally is between us: circle to an open side
+		ucmd.rightmove = s_aroundSide[bandN] * 127;
+		Jedi_AroundUse( bandN, s_aroundSide[bandN] );
+	}
 	if ( ucmd.forwardmove > 0 )
 	{//they're backing off faster than we walk (a walk is 55-65, a backpedal far more): run after them
 		vec3_t toEnemy;
@@ -7675,7 +7803,8 @@ static void Jedi_Combat( void )
 		if ( !(NPC->client->ps.forcePowersActive&(1<<FP_GRIP)) || NPC->client->ps.forcePowerLevel[FP_GRIP] < FORCE_LEVEL_2 )
 		{//not gripping
 			//If we can't get straight at him
-			if ( !Jedi_ClearPathToSpot( enemy_dest, NPC->enemy->s.number ) )
+			if ( !Jedi_ClearPathToSpot( enemy_dest, NPC->enemy->s.number )
+				&& !Jedi_KeepsDistanceRules( enemy_dest, enemy_dist, jediTactic ) )
 			{//hunt him down
 				//gi.Printf( "No Clear Path\n" );
 				if ( (NPC_ClearLOS( NPC->enemy )||NPCInfo->enemyLastSeenTime>level.time-500) && NPC_FaceEnemy( qtrue ) )//( NPCInfo->rank == RANK_CREWMAN || NPCInfo->rank > RANK_LT_JG ) &&
@@ -7874,7 +8003,18 @@ static void Jedi_Combat( void )
 	if ( VectorCompare( NPC->client->ps.moveDir, vec3_origin )//stomped the NAV system's moveDir
 		&& !NPC_MoveDirClear( ucmd.forwardmove, ucmd.rightmove, qtrue ) )//check ucmd-driven movement
 	{//uh-oh, we are going to fall or hit something
+		const int blockedBy = s_dirBlock > 0 ? s_dirBlock - 1 : -1;
 		Jedi_LogBlockedStep( wantFwd, wantRight );
+		qboolean around = qfalse;
+		if ( WP_SaberRules() && NPC->client->ps.weapon == WP_SABER && NPC->enemy )
+		{
+			around = Jedi_StepAround( wantFwd, wantRight, blockedBy );
+			if ( !around )
+			{//nowhere to go: stand (at a drop the check above turned the step round, into the enemy)
+				ucmd.forwardmove = 0;
+				ucmd.rightmove = 0;
+			}
+		}
 		/*
 		navInfo_t	info;
 		//Get the move info
@@ -7884,9 +8024,11 @@ static void Jedi_Combat( void )
 			NPC_MoveToGoal( qfalse );
 		}
 		*/
-		//reset the timers.
-		TIMER_Set( NPC, "strafeLeft", 0 );
-		TIMER_Set( NPC, "strafeRight", 0 );
+		if ( !around )
+		{//reset the timers.
+			TIMER_Set( NPC, "strafeLeft", 0 );
+			TIMER_Set( NPC, "strafeRight", 0 );
+		}
 	}
 	JM_Mark( JM_MOVEDIRCLEAR );
 }
