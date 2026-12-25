@@ -904,8 +904,8 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 	VectorSubtract( dest, NPC->currentOrigin, dir );
 	dist = VectorNormalize( dir );
 	if ( dest[2] > NPC->currentOrigin[2] )
-	{//going up, check for steps
-		drop = STEPSIZE;
+	{//going up, check for steps (1 extra: at exactly a step, flat floor was missed by a hair)
+		drop = STEPSIZE + 1;
 	}
 	else
 	{//going down or level, check for moderate drops
@@ -7237,6 +7237,12 @@ reason the player can see (JT_RECOVER: hurt or out of Force; JT_KEEP_DISTANCE: w
 in a group) keep their own spacing. Runs last, so it has the final say on this think's movement.
 enemy_dist is measured from the blade's reach: 0 is the edge of striking range.
 */
+//enemy_dist without the look-ahead: from the edge of my reach to where they are now
+static float Jedi_ReachDistNow( void )
+{
+	return Distance( NPC->enemy->currentOrigin, NPC->currentOrigin ) - ( NPC->client->ps.SaberLengthMax() + NPC->maxs[0]*1.5f + 16 );
+}
+
 //d_aiLog: the standoff's movement, once per change (1 steps back, 2 holds the edge, 3 walks in,
 //4 walks in to attack, 5 presses in with the phrase), with who is closing the gap
 static void Jedi_StandoffLog( int state, float enemy_dist )
@@ -7245,7 +7251,7 @@ static void Jedi_StandoffLog( int state, float enemy_dist )
 	static int s_time[MAX_GENTITIES];
 	const int n = NPC->s.number;
 	//where they really are: enemy_dist is measured to where they'll be in 300 ms
-	const float trueDist = Distance( NPC->enemy->currentOrigin, NPC->currentOrigin ) - ( NPC->client->ps.SaberLengthMax() + NPC->maxs[0]*1.5f + 16 );
+	const float trueDist = Jedi_ReachDistNow();
 	JM_Band( state, enemy_dist, trueDist );
 	const qboolean fresh = (qboolean)( s_state[n] == state && level.time >= s_time[n] && level.time - s_time[n] < 1000 );
 	s_time[n] = level.time;
@@ -7301,7 +7307,10 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		VectorClear( ps->moveDir );
 		return;
 	}
-	if ( enemy_dist > 96.0f || NPC_Jumping() || ps->groundEntityNum == ENTITYNUM_NONE
+	//where they are now. enemy_dist is where they'll be in 300 ms: right for an attack, but holding the
+	//edge by it, a step back from them pulled this NPC into their reach
+	const float	nowDist = Jedi_ReachDistNow();
+	if ( Q_min( enemy_dist, nowDist ) > 96.0f || NPC_Jumping() || ps->groundEntityNum == ENTITYNUM_NONE
 		|| fabs( NPC->enemy->currentOrigin[2] - NPC->currentOrigin[2] ) > 48.0f
 		|| (ps->forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN))) )
 	{//not in an exchange
@@ -7324,11 +7333,11 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	//so the cut that answers it lands shallow or on an arm rather than through the chest.
 	const int		phrase = Jedi_PhraseState( NPC );
 	const qboolean	theySwing = (qboolean)( WP_SaberSwingRunTime( NPC->enemy ) >= 0 );
-	if ( enemy_dist >= 16.0f && Jedi_BrokeOff( NPC ) )
+	if ( nowDist >= 16.0f && Jedi_BrokeOff( NPC ) )
 	{//back at the edge after breaking off
 		Jedi_BrokeOffClear( NPC );
 	}
-	if ( phrase == 1 && enemy_dist < 16.0f )
+	if ( phrase == 1 && nowDist < 16.0f )
 	{//giving ground in the follow-through, back to the edge of reach (every NPC; skill only sets when
 	 //the guard comes back up)
 		ucmd.forwardmove = -127;
@@ -7341,11 +7350,11 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	else if ( phrase == 0 && theySwing && WP_SaberOpenTime( NPC ) <= 0 )
 	{//guarding their swings: give a little ground, then hold to parry (no standoff here). Walks in
 	 //only well clear of 8, so it doesn't flip back and forth at the line; never right after a break-off.
-		if ( enemy_dist < 8.0f )
+		if ( nowDist < 8.0f )
 		{
 			ucmd.forwardmove = -127;
 		}
-		else if ( enemy_dist > 24.0f && !Jedi_BrokeOff( NPC ) && (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
+		else if ( nowDist > 24.0f && !Jedi_BrokeOff( NPC ) && (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
 		{
 			ucmd.forwardmove = 127;
 		}
@@ -7366,12 +7375,12 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 			ucmd.forwardmove = -127;
 		}
 	}
-	else if ( enemy_dist < 16.0f )
+	else if ( nowDist < 16.0f )
 	{//standoff: not attacking yet, so don't stand inside their reach
 		ucmd.forwardmove = -127;
 		Jedi_StandoffLog( 1, enemy_dist );
 	}
-	else if ( enemy_dist > walkInPast )
+	else if ( nowDist > walkInPast )
 	{//standoff: come back to the edge
 		if ( (NPCInfo->scriptFlags&SCF_CHASE_ENEMIES) )
 		{
