@@ -40,6 +40,7 @@ static unsigned int	jm_bits;//steps that changed the input after the intent
 static int			jm_tactic;
 static float		jm_dist;
 static char			jm_blocked[128];
+static char			jm_step[192];//what cancelled a step, and which ways were open
 static jmSnap_t		jm_final;
 
 //per NPC
@@ -152,6 +153,7 @@ void JM_Begin( gentity_t *npc )
 	jm_tactic = JT_NONE;
 	jm_dist = 0;
 	jm_blocked[0] = 0;
+	jm_step[0] = 0;
 	jm_last = JM_Snap();
 	JM_WatchStrafe( npc, JM_OUTSIDE );
 }
@@ -180,6 +182,11 @@ void JM_Tactic( int tactic, float dist )
 void JM_Blocked( const char *what )
 {
 	Q_strncpyz( jm_blocked, what, sizeof( jm_blocked ) );
+}
+
+void JM_StepBlocked( const char *what )
+{
+	Q_strncpyz( jm_step, what, sizeof( jm_step ) );
 }
 
 void JM_Mark( int step )
@@ -409,8 +416,13 @@ void JM_Final( gentity_t *npc )
 			JM_Left( npc, "strafeLeft" ), JM_Left( npc, "strafeRight" ), jmNames[s_strafeBy[n]],
 			JM_Left( npc, "moveforward" ), JM_Left( npc, "moveback" ), JM_Left( npc, "movenone" ) );
 	}
-	char extra[256];
+	char extra[448];
 	Q_strncpyz( extra, timers, sizeof( extra ) );//(va's buffers are used again below)
+	if ( jm_step[0] )
+	{
+		Q_strcat( extra, sizeof( extra ), " | blocked by: " );
+		Q_strcat( extra, sizeof( extra ), jm_step );
+	}
 	gi.Printf( S_COLOR_YELLOW "[%d] MOVE %s (%d) %s: brain %s -> final %s, changed by %s%s | dist %.0f%s\n", level.time,
 		npc->NPC_type, n, AI_JediTacticName( jm_tactic ), JM_Dir( &jm_intent ), JM_Dir( &jm_final ), JM_Steps( jm_bits ),
 		jm_owned ? " (after the distance rules)" : "", jm_dist, extra );

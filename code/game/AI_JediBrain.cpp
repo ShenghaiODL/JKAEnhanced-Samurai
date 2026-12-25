@@ -26,6 +26,7 @@ extern int		Jedi_PhraseState( const gentity_t *npc );
 extern const char *Jedi_PhraseWhy( const gentity_t *npc );
 extern qboolean	Jedi_DefendThink( gentity_t *npc );
 extern qboolean	Jedi_Defending( const gentity_t *npc );
+extern qboolean	Jedi_DefendCountering( const gentity_t *npc );
 extern cvar_t	*d_aiLog;
 
 static const char *tacticNames[JT_NUM] =
@@ -476,6 +477,10 @@ int AI_JediForcePick( gentity_t *npc, float enemyDist, const char **reason )
 	*reason = "";
 	if ( !npc || !npc->NPC || !npc->client || !npc->enemy || !npc->enemy->client )
 	{
+		return JF_NONE;
+	}
+	if ( Jedi_DefendCountering( npc ) )
+	{//a counter is a cut, not a grip
 		return JF_NONE;
 	}
 	gentity_t			*enemy = npc->enemy;
@@ -1175,6 +1180,30 @@ extern void ForceAbsorb( gentity_t *self );
 extern void ForceStasis( gentity_t *self );
 extern void WP_ForcePowerStop( gentity_t *self, forcePowers_t forcePower );
 extern qboolean g_forceIgnoreReserve;
+
+//a master giving ground with no way back: pushes them off to make room. qtrue if it did
+qboolean AI_JediCorneredPush( gentity_t *npc )
+{
+	const int pushLevel = Q_max( (int)FORCE_LEVEL_1, npc->client->ps.forcePowerLevel[FP_PUSH] );
+	if ( npc->client->ps.weaponTime > 0
+		|| Distance( npc->currentOrigin, npc->enemy->currentOrigin ) >= forcePushPullRadius[pushLevel] - 16
+		|| !InFront( npc->enemy->currentOrigin, npc->currentOrigin, npc->client->ps.viewangles, 0.5f ) )
+	{
+		return qfalse;
+	}
+	g_forceIgnoreReserve = qtrue;//(survival, like a counter)
+	const qboolean can = CanUse( npc, FP_PUSH );
+	if ( can )
+	{
+		ForceThrow( npc, qfalse );
+	}
+	g_forceIgnoreReserve = qfalse;
+	if ( can )
+	{
+		AI_JediForceLog( npc, "FORCE push - cornered, makes room" );
+	}
+	return can;
+}
 
 enum { CK_NONE, CK_CHANNEL, CK_REPULSE, CK_HEAL, CK_THROWN };
 static const char *counterNames[] = { "", "grip / lightning / drain", "Repulse charge", "heal", "thrown saber" };

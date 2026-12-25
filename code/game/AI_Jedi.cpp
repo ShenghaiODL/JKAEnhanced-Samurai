@@ -938,8 +938,10 @@ static qboolean Jedi_ClearPathToSpot( vec3_t dest, int impactEntNum )
 	return qtrue;
 }
 
+static int	s_dirBlock;	//d_jediMove log: what the last NPC_MoveDirClear ran into: entity number + 1, -1 a drop, 0 nothing
 qboolean NPC_MoveDirClear( int forwardmove, int rightmove, qboolean reset )
 {
+	s_dirBlock = 0;
 	vec3_t	forward, right, testPos, angles, mins;
 	trace_t	trace;
 	float	fwdDist, rtDist;
@@ -1000,6 +1002,7 @@ qboolean NPC_MoveDirClear( int forwardmove, int rightmove, qboolean reset )
 	}
 	if ( trace.fraction < 0.6 )
 	{//Going to bump into something very close, don't move, just turn
+		s_dirBlock = trace.entityNum + 1;
 		if ( (NPC->enemy && trace.entityNum == NPC->enemy->s.number) || (NPCInfo->goalEntity && trace.entityNum == NPCInfo->goalEntity->s.number) )
 		{//okay to bump into enemy or goal
 			//gi.Printf( "%d bump into enemy/goal okay\n", level.time );
@@ -1043,6 +1046,7 @@ qboolean NPC_MoveDirClear( int forwardmove, int rightmove, qboolean reset )
 		return qtrue;
 	}
 
+	s_dirBlock = -1;
 	//going to fall at least bottom_max, don't move, just turn... is this bad, though?  What if we want them to drop off?
 	if ( reset )
 	{//actually want to screw with the ucmd
@@ -4354,11 +4358,20 @@ A perfect-parried NPC loses the attack for a while. Once it is over being Open i
 guard up, and starts no swing and no attacking Force move: 2.8 s for skill 1 down to 2 s for skill 5.
 Swings it stops in that time don't earn it an answer. It ends early if you are Open or knocked down,
 put the saber away or throw it, or channel a power at it. Not saved: a load just ends it.
+
+Masters (skill 5: Tavion, Alora, Kyle...) don't let you chase them for free:
+- Counter: the first swing they stop is free (your riposte). The second ends it and they attack.
+- Push-off: no way back and you stay in their reach for 500 ms, they Force push you away, once.
 */
 static int	s_defendStage[MAX_GENTITIES];		//0 none, 1 parried and still Open, 2 giving ground
 static int	s_defendStart[MAX_GENTITIES];		//when this stage began
 static int	s_defendUntil[MAX_GENTITIES];
+static int	s_defendStuck[MAX_GENTITIES];		//no way back with you in reach, since when (0 = not)
+static qboolean	s_defendPushed[MAX_GENTITIES];	//used its push-off
+static int	s_defendCounter[MAX_GENTITIES];		//countering until then: the blade, not a Force move
 static float Jedi_ReachDist( const gentity_t *npc );
+
+extern qboolean AI_JediCorneredPush( gentity_t *npc );
 
 //from WP_PerfectParryReward
 void Jedi_DefendStart( gentity_t *npc )
@@ -4375,6 +4388,13 @@ qboolean Jedi_Defending( const gentity_t *npc )
 {
 	const int n = npc->s.number;
 	return (qboolean)( s_defendStage[n] && level.time >= s_defendStart[n] && level.time - s_defendStart[n] <= 5000 );
+}
+
+//just ended the defensive phrase with a counter (AI_JediForcePick leaves it to the blade)
+qboolean Jedi_DefendCountering( const gentity_t *npc )
+{
+	const int until = s_defendCounter[npc->s.number];
+	return (qboolean)( until > level.time && until - level.time <= 1000 );
 }
 
 static void Jedi_DefendLog( const gentity_t *npc, const char *what )
@@ -4410,9 +4430,17 @@ qboolean Jedi_DefendThink( gentity_t *npc )
 		s_defendStart[n] = level.time;
 		s_defendUntil[n] = level.time + ms;
 		s_phraseGap[n] = s_openGap[n] = s_defendUntil[n];
+		s_defendStuck[n] = 0;
+		s_defendPushed[n] = qfalse;
+		s_defendCounter[n] = 0;
+		WP_SaberStopsClear( npc );
 		Jedi_DefendLog( npc, va( "perfect-parried, gives ground for %d ms", ms ) );
 	}
-	WP_SaberStopsClear( npc );//(stopped swings don't add up to an answer)
+	const qboolean master = (qboolean)( AI_JediBlockSkill( npc ) >= 5 );
+	if ( !master )
+	{//(stopped swings don't add up to an answer)
+		WP_SaberStopsClear( npc );
+	}
 	playerState_t *eps = &npc->enemy->client->ps;
 	const char *over = NULL;
 	if ( WP_SaberOpenTime( npc->enemy ) > 0 || PM_InKnockDown( eps ) )
@@ -4427,6 +4455,11 @@ qboolean Jedi_DefendThink( gentity_t *npc )
 	{
 		over = "you are channelling a power at him";
 	}
+	else if ( WP_SaberStopsTaken( npc ) >= 2 )
+	{//you kept swinging: Jedi_PhraseThink answers the stopped swings as your blade comes off
+		over = "counter - stopped 2 of your swings";
+		s_defendCounter[n] = level.time + 1000;
+	}
 	if ( over )
 	{//a real opening: free to attack at once
 		s_phraseGap[n] = s_openGap[n] = level.time;
@@ -4434,6 +4467,14 @@ qboolean Jedi_DefendThink( gentity_t *npc )
 	else if ( level.time >= s_defendUntil[n] )
 	{
 		over = "time is up";
+	}
+	if ( over && !s_defendCounter[n] )
+	{//(a single stopped swing doesn't earn an answer afterwards)
+		WP_SaberStopsClear( npc );
+	}
+	if ( !over && master && !s_defendPushed[n] && s_defendStuck[n] && level.time - s_defendStuck[n] >= 500 )
+	{
+		s_defendPushed[n] = AI_JediCorneredPush( npc );
 	}
 	if ( over )
 	{
@@ -7397,6 +7438,17 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		const int	dn = NPC->s.number;
 		const float	gap = Jedi_ReachDistNow();
 		s_backing[dn] = (qboolean)( gap < ( s_backing[dn] ? 42.0f : 30.0f ) );
+		if ( gap < 0.0f && !NPC_MoveDirClear( -127, 0, qfalse ) )
+		{//in reach and no way back (Jedi_DefendThink pushes you off if it lasts)
+			if ( !s_defendStuck[dn] )
+			{
+				s_defendStuck[dn] = level.time;
+			}
+		}
+		else
+		{
+			s_defendStuck[dn] = 0;
+		}
 		JM_Own();
 		ucmd.upmove = 0;
 		ucmd.rightmove = 0;
@@ -7424,6 +7476,7 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		}
 		return;
 	}
+	s_defendStuck[NPC->s.number] = 0;//(jumping, off its feet, not defending)
 	if ( tactic == JT_KEEP_DISTANCE || tactic == JT_RECOVER || !TIMER_Done( NPC, "jediCounterBackOff" ) )
 	{
 		return;
@@ -7553,6 +7606,43 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 			ucmd.buttons &= ~BUTTON_WALKING;
 		}
 	}
+}
+
+//d_jediMove: a step was cancelled. What was in the way, and which ways were open
+static void Jedi_LogBlockedStep( int fwd, int right )
+{
+	if ( !JM_On() )
+	{
+		return;
+	}
+	const int by = s_dirBlock;
+	char what[64];
+	if ( by < 0 )
+	{
+		Q_strncpyz( what, "a drop", sizeof( what ) );
+	}
+	else if ( by == ENTITYNUM_WORLD + 1 )
+	{
+		Q_strncpyz( what, "a wall", sizeof( what ) );
+	}
+	else
+	{
+		const gentity_t *e = &g_entities[Q_max( 0, by - 1 )];
+		Com_sprintf( what, sizeof( what ), "entity %d (%s%s)", by - 1, e->NPC_type ? e->NPC_type : ( e->classname ? e->classname : "?" ),
+			e->client && e->health <= 0 ? ", dead" : "" );
+	}
+	static const char	*names[8] = { "forward", "forward+right", "right", "back+right", "back", "back+left", "left", "forward+left" };
+	static const int	dirs[8][2] = { {127,0}, {127,127}, {0,127}, {-127,127}, {-127,0}, {-127,-127}, {0,-127}, {127,-127} };
+	char open[128];
+	open[0] = 0;
+	for ( int i = 0; i < 8; i++ )
+	{
+		if ( NPC_MoveDirClear( dirs[i][0], dirs[i][1], qfalse ) )
+		{
+			Q_strcat( open, sizeof( open ), va( "%s%s", open[0] ? " " : "", names[i] ) );
+		}
+	}
+	JM_StepBlocked( va( "%s | open: %s", what, open[0] ? open : "nowhere" ) );
 }
 
 static void Jedi_Combat( void )
@@ -7780,9 +7870,11 @@ static void Jedi_Combat( void )
 	JM_Mark( JM_JUMPS );
 	//Just make sure we don't strafe into walls or off cliffs
 
+	const int wantFwd = ucmd.forwardmove, wantRight = ucmd.rightmove;
 	if ( VectorCompare( NPC->client->ps.moveDir, vec3_origin )//stomped the NAV system's moveDir
 		&& !NPC_MoveDirClear( ucmd.forwardmove, ucmd.rightmove, qtrue ) )//check ucmd-driven movement
 	{//uh-oh, we are going to fall or hit something
+		Jedi_LogBlockedStep( wantFwd, wantRight );
 		/*
 		navInfo_t	info;
 		//Get the move info

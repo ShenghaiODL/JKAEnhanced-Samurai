@@ -44,6 +44,7 @@ void		JM_Own( void );							// the distance rules or the charge took over moveme
 void		JM_WantBack( void );					// a retreat was asked for
 void		JM_Tactic( int tactic, float dist );
 void		JM_Blocked( const char *what );			// why the straight line to the enemy failed
+void	JM_StepBlocked( const char *what );
 void		JM_Chase( void );						// the chase path took this think
 void		JM_Band( int state, float dist, float trueDist );	// what the distance rule did this think
 void		JM_Final( gentity_t *npc );				// just before ClientThink
