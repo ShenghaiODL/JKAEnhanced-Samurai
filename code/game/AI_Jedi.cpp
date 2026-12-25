@@ -7244,6 +7244,9 @@ static void Jedi_StandoffLog( int state, float enemy_dist )
 	static int s_state[MAX_GENTITIES];
 	static int s_time[MAX_GENTITIES];
 	const int n = NPC->s.number;
+	//where they really are: enemy_dist is measured to where they'll be in 300 ms
+	const float trueDist = Distance( NPC->enemy->currentOrigin, NPC->currentOrigin ) - ( NPC->client->ps.SaberLengthMax() + NPC->maxs[0]*1.5f + 16 );
+	JM_Band( state, enemy_dist, trueDist );
 	const qboolean fresh = (qboolean)( s_state[n] == state && level.time >= s_time[n] && level.time - s_time[n] < 1000 );
 	s_time[n] = level.time;
 	if ( fresh )
@@ -7260,7 +7263,7 @@ static void Jedi_StandoffLog( int state, float enemy_dist )
 		VectorNormalize( toEnemy );
 		const float mine = DotProduct( NPC->client->ps.velocity, toEnemy );
 		const float theirs = NPC->enemy->client ? -DotProduct( NPC->enemy->client->ps.velocity, toEnemy ) : 0.0f;
-		gi.Printf( "[%d] JEDI %s (%d): standoff: %s (dist %.0f) | closing: me %.0f, you %.0f\n", level.time, NPC->NPC_type, n, what[state], enemy_dist, mine, theirs );
+		gi.Printf( "[%d] JEDI %s (%d): standoff: %s (dist %.0f, now %.0f) | closing: me %.0f, you %.0f\n", level.time, NPC->NPC_type, n, what[state], enemy_dist, trueDist, mine, theirs );
 	}
 }
 

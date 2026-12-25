@@ -59,6 +59,8 @@ static int			s_tally[JM_NUM];
 static int			s_tallyThinks;
 static int			s_tallyChase;
 static int			s_tallyNext;
+static int			s_band[6];		//thinks per distance rule (states as in Jedi_StandoffLog)
+static int			s_bandEarly[6];	//of those, walk-ins that only the 300 ms look-ahead asked for
 
 static qboolean JM_Wanted( const gentity_t *npc )
 {
@@ -225,6 +227,21 @@ void JM_Mark( int step )
 	jm_last = now;
 }
 
+//the rules measure to where the enemy will be in 300 ms; trueDist is where they are now
+void JM_Band( int state, float dist, float trueDist )
+{
+	if ( !JM_On() || state < 1 || state > 5 )
+	{
+		return;
+	}
+	s_band[state]++;
+	if ( ( state == 3 && trueDist <= 24.0f && dist > 24.0f ) || ( state == 4 && trueDist <= 0.0f && dist > 0.0f )
+		|| ( state == 5 && trueDist <= -16.0f && dist > -16.0f ) )
+	{
+		s_bandEarly[state]++;
+	}
+}
+
 void JM_Chase( void )
 {
 	if ( !JM_On() )
@@ -331,6 +348,13 @@ static void JM_Tally( void )
 	{
 		gi.Printf( S_COLOR_CYAN "[%d] JEDIMOVE tally 15s: %d thinks, chase path %d%s\n", level.time, s_tallyThinks, s_tallyChase, line );
 	}
+	if ( s_band[1] + s_band[2] + s_band[3] + s_band[4] + s_band[5] )
+	{
+		gi.Printf( S_COLOR_CYAN "[%d] JEDIMOVE rules 15s: steps back %d, holds %d, walks in %d (%d early), walks in to attack %d (%d early), presses in %d (%d early)\n",
+			level.time, s_band[1], s_band[2], s_band[3], s_bandEarly[3], s_band[4], s_bandEarly[4], s_band[5], s_bandEarly[5] );
+	}
+	memset( s_band, 0, sizeof( s_band ) );
+	memset( s_bandEarly, 0, sizeof( s_bandEarly ) );
 	s_tallyThinks = s_tallyChase = 0;
 }
 
