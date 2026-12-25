@@ -4658,6 +4658,47 @@ void G_CheckMovingLoopingSounds( gentity_t *ent, usercmd_t *ucmd )
 }
 
 
+//saber rules: guard held with a lit saber enemy close by = walking pace, so nobody gets run down behind a guard
+extern cvar_t *g_saberGuardPace;
+static qboolean G_GuardPaced( gentity_t *ent, const usercmd_t *ucmd )
+{
+	static int		s_checked = 0;
+	static qboolean	s_near = qfalse, s_on = qfalse;
+	playerState_t	*ps = &ent->client->ps;
+	qboolean		on = qfalse;
+
+	if ( g_saberGuardPace->value > 0.0f && WP_SaberRules() && !in_camera
+		&& (ucmd->buttons&BUTTON_SABERBLOCK) && ps->weapon == WP_SABER && !ps->saberInFlight && ps->SaberActive()
+		&& ps->groundEntityNum != ENTITYNUM_NONE )
+	{
+		if ( level.time < s_checked || level.time - s_checked >= 100 )
+		{
+			const float range = s_near ? 350.0f : 300.0f;//(so it doesn't flicker at the line)
+			s_checked = level.time;
+			s_near = qfalse;
+			for ( int i = 1; i < globals.num_entities && !s_near; i++ )
+			{
+				const gentity_t *e = &g_entities[i];
+				s_near = (qboolean)( e->inuse && e->client && e->NPC && e->health > 0
+					&& ( e->enemy == ent || ent->enemy == e ) && e->client->playerTeam != ent->client->playerTeam
+					&& e->client->ps.weapon == WP_SABER && e->client->ps.SaberActive()
+					&& DistanceSquared( e->currentOrigin, ent->currentOrigin ) < range * range );
+			}
+		}
+		on = s_near;
+	}
+	if ( on != s_on )
+	{
+		extern cvar_t *g_debugBlock;
+		s_on = on;
+		if ( g_debugBlock && g_debugBlock->integer )
+		{
+			gi.Printf( "[%d] guard pace: %s\n", level.time, on ? "on" : "off" );
+		}
+	}
+	return on;
+}
+
 /*
 ==============
 ClientAlterSpeed
@@ -4966,6 +5007,22 @@ void	ClientAlterSpeed(gentity_t *ent, usercmd_t *ucmd, qboolean	controlledByPlay
 				0.95f,//SS_STAFF
 			};
 			client->ps.speed *= saberStyleSpeedScale[client->ps.saberAnimLevel];
+		}
+
+		if ( ent->s.number == 0 && !ent->NPC && G_GuardPaced( ent, ucmd ) )
+		{
+			float pace = g_saberGuardPace->value;
+			if ( G_SpeedLevelPS( &client->ps ) )
+			{//Force Speed still helps
+				pace *= G_ForceTuning()->speedRunPct / 100.0f;
+			}
+			//the walk key sends smaller moves: limit the speed that comes out
+			const float input = Q_max( abs( ucmd->forwardmove ), abs( ucmd->rightmove ) ) / 127.0f;
+			if ( client->ps.speed * input > pace )
+			{
+				client->ps.speed = pace / input;
+				ucmd->buttons |= BUTTON_WALKING;
+			}
 		}
 
 	}

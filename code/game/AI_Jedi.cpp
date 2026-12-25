@@ -7462,6 +7462,35 @@ static qboolean Jedi_HasWayBack( void )
 		|| NPC_MoveDirClear( 0, 127, qfalse ) || NPC_MoveDirClear( 0, -127, qfalse ) );
 }
 
+/*
+Duel pace (g_saberGuardPace): up close, saber NPCs circle, close in and back off at a walk as fast as
+yours with your guard up. They run for charges, after someone getting away, and from someone running at them.
+*/
+extern cvar_t *g_saberGuardPace;
+static int	s_duelPace[MAX_GENTITIES];		//moves at duel pace in the think at this time
+
+static float Jedi_DuelPace( void )
+{
+	return g_saberGuardPace->value > 0.0f ? g_saberGuardPace->value : (float)NPCInfo->stats.walkSpeed;
+}
+
+//how fast the enemy is moving away from me (negative = closing in)
+static float Jedi_EnemyLeaving( void )
+{
+	vec3_t toEnemy;
+	VectorSubtract( NPC->enemy->currentOrigin, NPC->currentOrigin, toEnemy );
+	toEnemy[2] = 0;
+	VectorNormalize( toEnemy );
+	return DotProduct( NPC->enemy->client->ps.velocity, toEnemy );
+}
+
+//they're running at me with their guard down
+static qboolean Jedi_RushedAt( void )
+{
+	return (qboolean)( !( NPC->enemy->client->usercmd.buttons & BUTTON_SABERBLOCK )
+		&& -Jedi_EnemyLeaving() > Jedi_DuelPace() * 1.2f );
+}
+
 //no straight line to the enemy: qtrue = stay with the distance rules anyway, qfalse = go and find a way there
 static qboolean Jedi_KeepsDistanceRules( vec3_t enemyDest, float enemy_dist, int tactic )
 {
@@ -7580,7 +7609,10 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		if ( s_backing[dn] )
 		{
 			ucmd.forwardmove = -127;
-			if ( gap < 24.0f )
+			//a quick half second to get clear, then duel pace, unless you run at them
+			const qboolean quick = (qboolean)( g_saberGuardPace->value <= 0.0f || Jedi_RushedAt()
+				|| ( s_defendStage[dn] == 2 && level.time - s_defendStart[dn] < 500 ) );
+			if ( gap < 24.0f && quick )
 			{
 				ucmd.buttons &= ~BUTTON_WALKING;
 			}
@@ -7597,11 +7629,18 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 			const int beat = ( level.time + dn * 700 ) % 5000;
 			ucmd.rightmove = beat < 1200 ? -127 : ( ( beat >= 2500 && beat < 3700 ) ? 127 : 0 );
 		}
+		s_duelPace[dn] = level.time;
 		return;
 	}
 	s_defendStuck[NPC->s.number] = 0;//(jumping, off its feet, not defending)
 	if ( tactic == JT_KEEP_DISTANCE || tactic == JT_RECOVER || !TIMER_Done( NPC, "jediCounterBackOff" ) )
 	{
+		if ( tactic == JT_KEEP_DISTANCE && g_saberGuardPace->value > 0.0f && TIMER_Done( NPC, "jediCounterBackOff" )
+			&& Jedi_ReachDistNow() <= 160.0f && VectorCompare( ps->moveDir, vec3_origin ) && !Jedi_RushedAt() )
+		{//waiting their turn close by: circle at duel pace
+			ucmd.buttons |= BUTTON_WALKING;
+			s_duelPace[NPC->s.number] = level.time;
+		}
 		return;
 	}
 	if ( (ps->forcePowersActive&(1<<FP_LIGHTNING)) && !TIMER_Done( NPC, "holdLightning" ) && enemy_dist <= 48.0f )
@@ -7724,16 +7763,19 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		Jedi_AroundUse( bandN, s_aroundSide[bandN] );
 	}
 	if ( ucmd.forwardmove > 0 )
-	{//they're backing off faster than we walk (a walk is 55-65, a backpedal far more): run after them
-		vec3_t toEnemy;
-		VectorSubtract( NPC->enemy->currentOrigin, NPC->currentOrigin, toEnemy );
-		toEnemy[2] = 0;
-		VectorNormalize( toEnemy );
-		if ( DotProduct( eps->velocity, toEnemy ) > NPCInfo->stats.walkSpeed )
+	{//they're getting away: run after them. While attacking, also if they back off at duel pace (at equal
+	 //speeds the swing would never reach)
+		const float limit = g_saberGuardPace->value <= 0.0f ? 1.0f : ( ( phrase == 2 || Jedi_PressingNow( NPC ) ) ? 0.8f : 1.2f );
+		if ( Jedi_EnemyLeaving() > Jedi_DuelPace() * limit )
 		{
 			ucmd.buttons &= ~BUTTON_WALKING;
 		}
 	}
+	else if ( ucmd.forwardmove < 0 && g_saberGuardPace->value > 0.0f && Jedi_RushedAt() )
+	{
+		ucmd.buttons &= ~BUTTON_WALKING;
+	}
+	s_duelPace[bandN] = level.time;
 }
 
 //d_jediMove: a step was cancelled. What was in the way, and which ways were open
@@ -9259,7 +9301,7 @@ static void Jedi_Attack( void )
 	{//using ucmds to move this turn, not NAV
 		if ( (ucmd.buttons&BUTTON_WALKING) )
 		{//FIXME: NAV system screws with speed directly, so now I have to re-set it myself!
-			NPC->client->ps.speed = NPCInfo->stats.walkSpeed;
+			NPC->client->ps.speed = s_duelPace[NPC->s.number] == level.time ? Jedi_DuelPace() : NPCInfo->stats.walkSpeed;
 		}
 		else
 		{
