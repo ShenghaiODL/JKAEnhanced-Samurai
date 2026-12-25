@@ -840,7 +840,7 @@ void G_InitCvars( void ) {
 	g_perfectParryGuardDamage = gi.cvar( "g_perfectParryGuardDamage", "40", CVAR_ARCHIVE );//guard (composure) taken from the attacker by a perfect parry
 	g_perfectParryStagger = gi.cvar( "g_perfectParryStagger", "300", CVAR_ARCHIVE );//extra ms the parried attacker can't act
 	g_perfectParryMax = gi.cvar( "g_perfectParryMax", "500", CVAR_ARCHIVE );//saber rules: the longest perfect-parry window in ms, after every modifier
-	g_perfectParryLate = gi.cvar( "g_perfectParryLate", "60", CVAR_ARCHIVE );//saber rules: a tap this many ms after a plain stop still upgrades it to a perfect parry
+	g_perfectParryLate = gi.cvar( "g_perfectParryLate", "30", CVAR_ARCHIVE );//saber rules: a tap this many ms after a plain stop still upgrades it to a perfect parry
 	g_saberReadMemory = gi.cvar( "g_saberReadMemory", "1500", 0 );//saber rules: ms a master remembers which side your last swing came from
 	g_saberBlockedCost = gi.cvar( "g_saberBlockedCost", "5", 0 );//saber rules: Force the attacker pays when a raised guard stops their swing
 	g_perfectParryMissCost = gi.cvar( "g_perfectParryMissCost", "5", CVAR_ARCHIVE );//saber rules: Force a tap costs when it parries nothing

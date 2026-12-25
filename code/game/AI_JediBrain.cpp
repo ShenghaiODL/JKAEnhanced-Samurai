@@ -24,6 +24,8 @@ extern qboolean	G_CanKickEntity( gentity_t *self, gentity_t *target );
 extern qboolean	Kyle_CanDoGrab( void );
 extern int		Jedi_PhraseState( const gentity_t *npc );
 extern const char *Jedi_PhraseWhy( const gentity_t *npc );
+extern qboolean	Jedi_DefendThink( gentity_t *npc );
+extern qboolean	Jedi_Defending( const gentity_t *npc );
 extern cvar_t	*d_aiLog;
 
 static const char *tacticNames[JT_NUM] =
@@ -881,6 +883,7 @@ int AI_JediTactic( gentity_t *npc, float enemyDist )
 		s_sitSince[n] = s_lastMine[n] = s_recoverStart[n] = 0;
 	}
 
+	const qboolean	defending	= Jedi_DefendThink( npc );	//just perfect-parried: gives ground, no attacks
 	playerState_t	*eps = &enemy->client->ps;
 	const qboolean	enemySaber	= (qboolean)( eps->weapon == WP_SABER && eps->SaberActive() && !eps->saberInFlight );
 	const qboolean	enemyOpen	= (qboolean)( WP_SaberOpenTime( enemy ) > 0 || AI_JediEnemyOpen( npc ) );
@@ -923,7 +926,7 @@ int AI_JediTactic( gentity_t *npc, float enemyDist )
 		sit = SIT_MINE;
 		cause = "you are Open";
 	}
-	else if ( !TIMER_Done( npc, "jediForcePress" ) )
+	else if ( !defending && !TIMER_Done( npc, "jediForcePress" ) )
 	{
 		sit = SIT_MINE;
 		cause = "a Force move set up a cut";
@@ -1003,8 +1006,13 @@ int AI_JediTactic( gentity_t *npc, float enemyDist )
 	const char		*fwhy = "";
 	int				role = JT_PRESS;
 	const char		*choice = NULL;
-	switch ( Jedi_ChargeStage( npc ) ? -1 : sit )
+	switch ( Jedi_ChargeStage( npc ) ? -1 : ( ( defending && sit != SIT_SPENT ) ? -2 : sit ) )
 	{
+	case -2:
+		//no Force pick, no phrase: Jedi_DuelBand backs it off
+		role = JT_DEFEND;
+		choice = "gives ground after your perfect parry";
+		break;
 	case -1:
 		//mid-charge (AI_Jedi.cpp): the charge holds the tactic until it swings or is broken off,
 		//so no Force pick or throw lands in the middle of the run
@@ -1268,6 +1276,10 @@ void AI_JediCounterForce( gentity_t *npc, float enemyDist )
 	s_counterKind[n] = CK_NONE;
 	if ( !( now&(1<<kind) ) )
 	{//they already stopped
+		return;
+	}
+	if ( kind == CK_HEAL && Jedi_Defending( npc ) )
+	{//giving ground after a perfect parry: no attacks, so you get the heal
 		return;
 	}
 	TIMER_Set( npc, "jediCounter", 3000 );

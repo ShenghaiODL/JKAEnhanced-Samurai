@@ -4348,6 +4348,103 @@ static void Jedi_BrokeOffClear( const gentity_t *npc )
 }
 
 /*
+The defensive phrase (JKEnhanced saber rules)
+
+A perfect-parried NPC loses the attack for a while. Once it is over being Open it backs off fast,
+guard up, and starts no swing and no attacking Force move: 2.8 s for skill 1 down to 2 s for skill 5.
+Swings it stops in that time don't earn it an answer. It ends early if you are Open or knocked down,
+put the saber away or throw it, or channel a power at it. Not saved: a load just ends it.
+*/
+static int	s_defendStage[MAX_GENTITIES];		//0 none, 1 parried and still Open, 2 giving ground
+static int	s_defendStart[MAX_GENTITIES];		//when this stage began
+static int	s_defendUntil[MAX_GENTITIES];
+static float Jedi_ReachDist( const gentity_t *npc );
+
+//from WP_PerfectParryReward
+void Jedi_DefendStart( gentity_t *npc )
+{
+	if ( !WP_SaberRules() || !npc || !npc->NPC || !npc->client )
+	{
+		return;
+	}
+	s_defendStage[npc->s.number] = 1;
+	s_defendStart[npc->s.number] = level.time;
+}
+
+qboolean Jedi_Defending( const gentity_t *npc )
+{
+	const int n = npc->s.number;
+	return (qboolean)( s_defendStage[n] && level.time >= s_defendStart[n] && level.time - s_defendStart[n] <= 5000 );
+}
+
+static void Jedi_DefendLog( const gentity_t *npc, const char *what )
+{
+	const int n = npc->s.number;
+	if ( d_saberCombat->integer || ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) ) )
+	{
+		gi.Printf( "[%d] " S_COLOR_YELLOW "JEDI %s (%d): DEFENSIVE - %s (%.0f past his reach)\n", level.time, npc->NPC_type, n, what, Jedi_ReachDist( npc ) );
+	}
+}
+
+//every think, before the tactic is picked. Returns qtrue while it lasts
+qboolean Jedi_DefendThink( gentity_t *npc )
+{
+	const int n = npc->s.number;
+	if ( !s_defendStage[n] )
+	{
+		return qfalse;
+	}
+	if ( !Jedi_Defending( npc ) )
+	{//stale (a load, or it stopped thinking)
+		s_defendStage[n] = 0;
+		return qfalse;
+	}
+	if ( s_defendStage[n] == 1 )
+	{
+		if ( WP_SaberOpenTime( npc ) > 0 )
+		{//still off balance (a riposte in time holds it there)
+			return qtrue;
+		}
+		const int ms = 3000 - 200 * Q_max( 1, Q_min( 5, AI_JediBlockSkill( npc ) ) );
+		s_defendStage[n] = 2;
+		s_defendStart[n] = level.time;
+		s_defendUntil[n] = level.time + ms;
+		s_phraseGap[n] = s_openGap[n] = s_defendUntil[n];
+		Jedi_DefendLog( npc, va( "perfect-parried, gives ground for %d ms", ms ) );
+	}
+	WP_SaberStopsClear( npc );//(stopped swings don't add up to an answer)
+	playerState_t *eps = &npc->enemy->client->ps;
+	const char *over = NULL;
+	if ( WP_SaberOpenTime( npc->enemy ) > 0 || PM_InKnockDown( eps ) )
+	{
+		over = "you are Open or down";
+	}
+	else if ( eps->weapon != WP_SABER || eps->saberInFlight || !eps->SaberActive() )
+	{
+		over = "no saber in your hand";
+	}
+	else if ( AI_JediUnderChannel( npc ) )
+	{
+		over = "you are channelling a power at him";
+	}
+	if ( over )
+	{//a real opening: free to attack at once
+		s_phraseGap[n] = s_openGap[n] = level.time;
+	}
+	else if ( level.time >= s_defendUntil[n] )
+	{
+		over = "time is up";
+	}
+	if ( over )
+	{
+		s_defendStage[n] = 0;
+		Jedi_DefendLog( npc, va( "over: %s", over ) );
+		return qfalse;
+	}
+	return qtrue;
+}
+
+/*
 The charge (JKEnhanced saber rules, NPC duel rhythm)
 
 A skilled NPC (blockSkill 3+) or a boss, 160-320 units out (about 4-8 m), stops and shouts for
@@ -7238,13 +7335,17 @@ in a group) keep their own spacing. Runs last, so it has the final say on this t
 enemy_dist is measured from the blade's reach: 0 is the edge of striking range.
 */
 //enemy_dist without the look-ahead: from the edge of my reach to where they are now
+static float Jedi_ReachDist( const gentity_t *npc )
+{
+	return Distance( npc->enemy->currentOrigin, npc->currentOrigin ) - ( npc->client->ps.SaberLengthMax() + npc->maxs[0]*1.5f + 16 );
+}
 static float Jedi_ReachDistNow( void )
 {
-	return Distance( NPC->enemy->currentOrigin, NPC->currentOrigin ) - ( NPC->client->ps.SaberLengthMax() + NPC->maxs[0]*1.5f + 16 );
+	return Jedi_ReachDist( NPC );
 }
 
 //d_aiLog: the standoff's movement, once per change (1 steps back, 2 holds the edge, 3 walks in,
-//4 walks in to attack, 5 presses in with the phrase), with who is closing the gap
+//4 walks in to attack, 5 presses in with the phrase, 6 gives ground after a perfect parry), with who is closing the gap
 static void Jedi_StandoffLog( int state, float enemy_dist )
 {
 	static int s_state[MAX_GENTITIES];
@@ -7262,7 +7363,7 @@ static void Jedi_StandoffLog( int state, float enemy_dist )
 	s_state[n] = state;
 	if ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) )
 	{
-		static const char *what[] = { "", "steps back to the edge", "holds the edge", "walks in", "walks in to attack", "presses in with the phrase" };
+		static const char *what[] = { "", "steps back to the edge", "holds the edge", "walks in", "walks in to attack", "presses in with the phrase", "gives ground after your parry" };
 		vec3_t toEnemy;
 		VectorSubtract( NPC->enemy->currentOrigin, NPC->currentOrigin, toEnemy );
 		toEnemy[2] = 0;
@@ -7283,6 +7384,44 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 	const playerState_t	*eps = &NPC->enemy->client->ps;
 	if ( ps->weapon != WP_SABER || ps->saberInFlight || eps->weapon != WP_SABER || eps->saberInFlight )
 	{
+		return;
+	}
+	if ( Jedi_Defending( NPC ) && WP_SaberOpenTime( NPC ) <= 0 && TIMER_Done( NPC, "jediCounterBackOff" )
+		&& !NPC_Jumping() && ps->groundEntityNum != ENTITYNUM_NONE
+		&& fabs( NPC->enemy->currentOrigin[2] - NPC->currentOrigin[2] ) <= 48.0f
+		&& !(ps->forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN))) )
+	{//perfect-parried: run back to 24 past reach, walk out to 42, side-step there; back again inside 30.
+	 //Never walks in. (Running all the way she coasted to 80, and past 48 she lightnings a held guard.)
+	 //A wall or a drop behind: the move check at the end stops it, and it guards there.
+		static qboolean s_backing[MAX_GENTITIES];
+		const int	dn = NPC->s.number;
+		const float	gap = Jedi_ReachDistNow();
+		s_backing[dn] = (qboolean)( gap < ( s_backing[dn] ? 42.0f : 30.0f ) );
+		JM_Own();
+		ucmd.upmove = 0;
+		ucmd.rightmove = 0;
+		ucmd.forwardmove = 0;
+		VectorClear( ps->moveDir );
+		if ( s_backing[dn] )
+		{
+			ucmd.forwardmove = -127;
+			if ( gap < 24.0f )
+			{
+				ucmd.buttons &= ~BUTTON_WALKING;
+			}
+			else
+			{
+				ucmd.buttons |= BUTTON_WALKING;
+			}
+			Jedi_StandoffLog( 6, enemy_dist );
+		}
+		else
+		{
+			ucmd.buttons |= BUTTON_WALKING;
+			Jedi_StandoffLog( 2, enemy_dist );
+			const int beat = ( level.time + dn * 700 ) % 5000;
+			ucmd.rightmove = beat < 1200 ? -127 : ( ( beat >= 2500 && beat < 3700 ) ? 127 : 0 );
+		}
 		return;
 	}
 	if ( tactic == JT_KEEP_DISTANCE || tactic == JT_RECOVER || !TIMER_Done( NPC, "jediCounterBackOff" ) )

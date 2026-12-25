@@ -29,10 +29,10 @@ extern cvar_t	*g_spskill;
 static const difficultyProfile_t s_defaultProfiles[NUM_DIFFICULTY_PROFILES] =
 {
 	//	bolt	wpnSkill	saber	parry	nerve	guard	heavyCD	coreCut	wound	window
-	{	0.4f,	-1,			0.75f,	1.2f,	-10,	0.85f,	1.4f,	0.5f,	0.8f,	400.0f	},	// 0: easy
-	{	0.6f,	0,			1.0f,	1.0f,	0,		1.0f,	1.0f,	0.7f,	1.0f,	300.0f	},	// 1: normal
-	{	0.8f,	1,			1.25f,	0.9f,	5,		1.15f,	0.85f,	0.85f,	1.2f,	200.0f	},	// 2: hard (Jedi Knight)
-	{	0.9f,	1,			1.35f,	0.85f,	8,		1.25f,	0.75f,	1.0f,	1.4f,	200.0f	},	// 3: Jedi Master (g_spskill 2 + handicap 50)
+	{	0.4f,	-1,			0.75f,	1.2f,	-10,	0.85f,	1.4f,	0.5f,	0.8f,	350.0f	},	// 0: easy
+	{	0.6f,	0,			1.0f,	1.0f,	0,		1.0f,	1.0f,	0.7f,	1.0f,	250.0f	},	// 1: normal
+	{	0.8f,	1,			1.25f,	0.9f,	5,		1.15f,	0.85f,	0.85f,	1.2f,	150.0f	},	// 2: hard (Jedi Knight)
+	{	0.9f,	1,			1.35f,	0.85f,	8,		1.25f,	0.75f,	1.0f,	1.4f,	150.0f	},	// 3: Jedi Master (g_spskill 2 + handicap 50)
 };
 
 static cvar_t	*s_handicap = NULL;

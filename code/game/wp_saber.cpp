@@ -136,6 +136,7 @@ extern qboolean Jedi_WaitingAmbush( gentity_t *self );
 extern void Jedi_Ambush( gentity_t *self );
 extern qboolean Jedi_SaberBusy( gentity_t *self );
 extern qboolean Jedi_CultistDestroyer( gentity_t *self );
+extern void Jedi_DefendStart( gentity_t *npc );
 extern qboolean Boba_Flying( gentity_t *self );
 extern void JET_FlyStart( gentity_t *self );
 extern void Boba_DoFlameThrower( gentity_t *self );
@@ -7717,9 +7718,13 @@ static const float s_parryStyleScale[SS_NUM_SABER_STYLES] =
 
 int WP_PerfectParryWindowMs( const gentity_t *defender, const gentity_t *attacker, qboolean missile )
 {
-	//saber rules: the profile's ms (400/300/200); g_perfectParryWindow x parryWindowScale is the old way
+	//saber rules: the profile's ms (350/250/150); g_perfectParryWindow x parryWindowScale is the old way
 	const qboolean rules = WP_SaberRules();
 	float window = rules ? G_Difficulty()->parryWindow : g_perfectParryWindow->value * G_Difficulty()->parryWindowScale;
+	if ( rules && missile )
+	{//bolts keep the window they had (400/300/200) before the saber one was tightened
+		window += 50.0f;
+	}
 	if ( G_SpeedLevel( defender ) >= FORCE_LEVEL_3 )
 	{//JKEnhanced 4B.6: Speed 3 (Focus) - force.cfg speed.parryPct
 		window *= G_ForceTuning()->speedParryPct / 100.0f;
@@ -8034,6 +8039,7 @@ void WP_PerfectParryReward( gentity_t *defender, gentity_t *attacker, qboolean h
 		if ( WP_SaberRules() )
 		{//the attacker is Open: short, or medium off a heavy attack or kata
 			WP_SaberOpenBy( attacker, defender, heavy ? g_saberOpenMedium->integer : g_saberOpenShort->integer, "perfect parry" );
+			Jedi_DefendStart( attacker );	//an NPC gives ground once it recovers (AI_Jedi.cpp)
 		}
 		else
 		{
