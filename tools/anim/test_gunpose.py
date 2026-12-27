@@ -1,16 +1,18 @@
 """Checks on built gun clips. Run: JKA_MODELS=<models folder> python test_gunpose.py"""
 import glob
 import os
+import re
 import tempfile
 import unittest
 
 import numpy as np
 
 import gunpose as gp
+import ingame
 import jkaskel as js
 
 MODELS = os.environ["JKA_MODELS"]
-STOCK = os.environ.get("JKA_STOCK", os.path.join(MODELS, "players/_humanoid"))
+STOCK = js.stock_dir(MODELS)
 POSES = sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "poses", "*.json")))
 LEGS = ["model_root", "pelvis", "Motion", "lfemurYZ", "lfemurX", "ltibia", "ltalus", "rfemurYZ", "rfemurX",
         "rtibia", "rtalus", "ltail", "rtail"]
@@ -82,13 +84,26 @@ class GunPose(unittest.TestCase):
     def test_no_pops(self):
         """No joint jumps between frames much more than the stock clip's own joints do."""
         for s in self.specs:
-            if s.get("length"):
-                continue
             first, count = self.new_cfg[s["name"]][:2]
             names = ["rradius", "rhand", "lradius", "lhand"]
             pts = np.array([[self.new.joint(w, n) for n in names] for w in map(self.new.world, range(first, first + count))])
             step = np.linalg.norm(np.diff(pts, axis=0, append=pts[:1] if s.get("loops") else pts[-1:]), axis=2)
             self.assertLess(step.max(), s.get("max_step", 1.5), s["name"])
+
+    def test_aim_is_straight_on_any_legs(self):
+        """The game plays these over many leg clips; the gun must still point where the player aims."""
+        for name in ("BOTH_MINIGUN_READY", "BOTH_AMBAN_AIM_READY", "BOTH_AMBAN_CROUCH_AIM_READY", "BOTH_PISTOL_READY"):
+            torso = self.new.world(self.new_cfg[name][0])
+            for legs in ("BOTH_STAND1", "BOTH_STAND3", "BOTH_WALK1", "BOTH_RUN2", "BOTH_CROUCH1IDLE", "BOTH_CROUCH1WALK"):
+                first, count = self.new_cfg[legs][:2]
+                for f in range(first, first + count, 4):
+                    fwd = -self.b.char.tag("*r_hand", ingame.combine(self.new, torso, self.new.world(f)))[:3, 1]
+                    off = np.degrees(np.arccos(fwd[0]))
+                    self.assertLess(off, 7.5, (name, legs, f))   # stock rifle: 7.3 at a run
+
+    def test_all_wanted_clips_are_ours(self):
+        want = {n for n in self.new_cfg if re.match("BOTH_(MINIGUN|AMBAN|PISTOL)_", n) and "STRAFE" not in n}
+        self.assertEqual({n for n in want if self.new_cfg[n][0] < self.sk.nframes}, set())
 
 
 if __name__ == "__main__":

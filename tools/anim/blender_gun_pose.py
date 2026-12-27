@@ -51,7 +51,7 @@ def open_pose(path, models):
     E.clear()
     for ob in list(bpy.data.objects):
         bpy.data.objects.remove(ob)
-    stock = os.path.join(models, "players", "_humanoid")
+    stock = js.stock_dir(models)
     sk = js.Skeleton(os.path.join(stock, "_humanoid.gla"))
     b = gp.Builder(sk, js.read_cfg(os.path.join(stock, "animation.cfg")), models)
     spec = gp.load(path)

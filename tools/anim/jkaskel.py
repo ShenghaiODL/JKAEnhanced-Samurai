@@ -24,6 +24,22 @@ def write_bytes(path, data):
         f.write(data)
 
 
+STOCK_FRAMES = 21376    # Raven's _humanoid.gla
+
+
+def stock_dir(models):
+    """Folder with Raven's own .gla and the stand-in cfg. Mod Assets holds the merged file."""
+    drive = os.path.dirname(os.path.dirname(os.path.abspath(models)))
+    for p in (os.environ.get("JKA_STOCK", ""), os.path.join(drive, "Actively Working Files", "Animation", "stock _humanoid"),
+              os.path.join(models, "players", "_humanoid")):
+        gla = os.path.join(p, "_humanoid.gla")
+        if p and os.path.isfile(gla):
+            with open(gla, "rb") as f:
+                if struct.unpack_from("<i", f.read(100), 76)[0] == STOCK_FRAMES:
+                    return p
+    raise SystemExit("no stock _humanoid.gla found, set JKA_STOCK to its folder")
+
+
 def _find_animkit():
     tried = [os.environ.get("JKA_ANIMKIT", "")]
     base = os.path.join(os.environ.get("APPDATA", ""), "Blender Foundation", "Blender")

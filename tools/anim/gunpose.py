@@ -313,6 +313,8 @@ def merge(builder, specs, stock_dir, out_dir):
     sk = builder.sk
     if os.path.abspath(out_dir) == os.path.abspath(stock_dir):
         raise SystemExit("write to a new folder, not over the stock one")
+    if sk.nframes != js.STOCK_FRAMES:
+        raise SystemExit("start from Raven's _humanoid.gla, this one already has clips added")
     pool, seen, rows, lines, at = [], {}, b"", {}, sk.nframes
     for spec in specs:
         worlds, _, src, rep = builder.build(spec)
@@ -379,9 +381,10 @@ def main():
     ap.add_argument("--stock")
     ap.add_argument("--out", required=True)
     ap.add_argument("--frames", type=int, default=4)
+    ap.add_argument("--legs", help="show it the way the game does, over this leg clip")
     ap.add_argument("--close", action="store_true", help="zoom in on the hands")
     a = ap.parse_args()
-    stock = a.stock or os.path.join(a.models, "players/_humanoid")
+    stock = a.stock or js.stock_dir(a.models)
     sk = js.Skeleton(os.path.join(stock, "_humanoid.gla"))
     b = Builder(sk, js.read_cfg(os.path.join(stock, "animation.cfg")), a.models)
     specs = [load(p) for p in a.poses]
@@ -389,6 +392,7 @@ def main():
         for name, v in merge(b, specs, stock, a.out).items():
             print(name, *v)
         return
+    import ingame
     import preview as pv
     rows, labels = [], []
     for spec in specs:
@@ -396,10 +400,16 @@ def main():
         gun = js.Model(os.path.join(a.models, spec["gun"]))
         print(spec["name"], {k: round(float(v), 2) for k, v in rep.items()})
         for k in np.linspace(0, len(worlds), a.frames, endpoint=False).astype(int):
-            m = body_mesh(b.char, worlds[k]) + gun_mesh(gun, guns[k])
-            view = dict(centre=guns[k][:3, 3] + [4, 3, 3], height=30) if a.close else dict(centre=(4, 0, 6), height=70)
+            w, g = worlds[k], guns[k]
+            if a.legs:
+                first, count = b.cfg[a.legs][:2]
+                w = ingame.combine(sk, w, sk.world(first + k % count))
+                g = b.char.tag("*r_hand", w)
+            m = body_mesh(b.char, w) + gun_mesh(gun, g)
+            view = dict(centre=g[:3, 3] + [4, 3, 3], height=30) if a.close else dict(centre=(8, 0, 4), height=70)
             rows.append([pv.draw(m, y, pitch=20 if a.close else 8, **view) for y in (20, -90, 90, 180)])
-            labels.append(f"{spec['name']} frame {k}: front, right, left, back")
+            on = f" over {a.legs}" if a.legs else ""
+            labels.append(f"{spec['name']} frame {k}{on}: front, right, left, back")
     pv.sheet(rows, labels).save(a.out)
 
 
