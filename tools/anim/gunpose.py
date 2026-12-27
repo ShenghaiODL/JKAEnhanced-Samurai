@@ -192,6 +192,7 @@ class Builder:
         self.rest_tag = self.char.tag("*r_hand", ident)
         tag_bone = self.char.parts["*r_hand"]["bone"][0, 0]
         assert sk.names[tag_bone] == "rhang_tag_bone"
+        self.cached = (None, None)
 
     def build(self, spec):
         """Returns world matrices per frame, the gun's matrix per frame, and a report."""
@@ -202,12 +203,15 @@ class Builder:
         loop = spec.get("loops", False)
         hold = spec.get("length")                 # stretch one still frame
         src = [first] * hold if hold else list(range(first, first + count))
-        worlds = np.stack([sk.world(f) for f in src])
+        if self.cached[0] != src:                 # reading the clip is the slow part
+            self.cached = (src, np.stack([sk.world(f) for f in src]))
+        worlds = self.cached[1].copy()
         for w in worlds:
             self.bend_torso(w, spec.get("torso", {}), spec.get("steady_head", 0.0))
         c = spec["carry"]
         body = np.stack([(1 - c["height"]) * sk.joint(w, "pelvis") + c["height"] * sk.joint(w, "thoracic") for w in worlds])
-        mean = body.mean(0)
+        mean = self.body_mean = body.mean(0)
+        self.shoulder_mean = {n: np.mean([sk.joint(w, n[0] + "humerus") for w in worlds], axis=0) for n in ("right", "left")}
         eased = smooth(body, c.get("soft", 0), c.get("lag", 0), loop)
         # Side to side and fore/aft motion follows the body, up and down is scaled by "bob".
         follow = np.array([c.get("follow", 1.0)] * 2 + [c.get("bob", 1.0)])
@@ -359,6 +363,12 @@ def body_mesh(model, w):
 
 def load(path):
     return json.loads(js.read_bytes(path).decode("utf-8"))
+
+
+def dump(spec):
+    """Pose file text, with short lists kept on one line."""
+    text = json.dumps(spec, indent=2)
+    return re.sub(r"\[[^\[\]{}]*\]", lambda m: "[" + ", ".join(m[0][1:-1].split()).replace(",,", ",") + "]", text) + "\n"
 
 
 def main():
