@@ -7464,10 +7464,12 @@ static qboolean Jedi_HasWayBack( void )
 
 /*
 Duel pace (g_saberGuardPace): up close, saber NPCs circle, close in and back off at a walk as fast as
-yours with your guard up. They run for charges, after someone getting away, and from someone running at them.
+yours with your guard up. They run for charges, after someone getting away, and from someone running at them
+(not while giving ground after a perfect parry: a slightly quicker first step, then duel pace).
 */
 extern cvar_t *g_saberGuardPace;
 static int	s_duelPace[MAX_GENTITIES];		//moves at duel pace in the think at this time
+static int	s_quickStep[MAX_GENTITIES];		//same, but 1.4x: the first step back after a perfect parry
 
 static float Jedi_DuelPace( void )
 {
@@ -7583,8 +7585,8 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		&& !NPC_Jumping() && ps->groundEntityNum != ENTITYNUM_NONE
 		&& fabs( NPC->enemy->currentOrigin[2] - NPC->currentOrigin[2] ) <= 48.0f
 		&& !(ps->forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN))) )
-	{//perfect-parried: run back to 24 past reach, walk out to 42, side-step there; back again inside 30.
-	 //Never walks in. (Running all the way she coasted to 80, and past 48 she lightnings a held guard.)
+	{//perfect-parried: back off to 42 past reach, side-step there; back again inside 30. Never walks in.
+	 //No running, or your riposte never reaches. (Past 48 she lightnings a held guard.)
 	 //A wall or a drop behind: the move check at the end steps around it (Jedi_StepAround).
 		static qboolean s_backing[MAX_GENTITIES];
 		const int	dn = NPC->s.number;
@@ -7609,16 +7611,17 @@ static void Jedi_DuelBand( int tactic, float enemy_dist )
 		if ( s_backing[dn] )
 		{
 			ucmd.forwardmove = -127;
-			//a quick half second to get clear, then duel pace, unless you run at them
-			const qboolean quick = (qboolean)( g_saberGuardPace->value <= 0.0f || Jedi_RushedAt()
-				|| ( s_defendStage[dn] == 2 && level.time - s_defendStart[dn] < 500 ) );
-			if ( gap < 24.0f && quick )
+			ucmd.buttons |= BUTTON_WALKING;
+			if ( gap < 24.0f )
 			{
-				ucmd.buttons &= ~BUTTON_WALKING;
-			}
-			else
-			{
-				ucmd.buttons |= BUTTON_WALKING;
+				if ( g_saberGuardPace->value <= 0.0f )
+				{//duel pace off: runs clear, as before
+					ucmd.buttons &= ~BUTTON_WALKING;
+				}
+				else if ( s_defendStage[dn] == 2 && level.time - s_defendStart[dn] < 500 )
+				{//a quicker first half second, then duel pace
+					s_quickStep[dn] = level.time;
+				}
 			}
 			Jedi_StandoffLog( 6, enemy_dist );
 		}
@@ -9302,6 +9305,10 @@ static void Jedi_Attack( void )
 		if ( (ucmd.buttons&BUTTON_WALKING) )
 		{//FIXME: NAV system screws with speed directly, so now I have to re-set it myself!
 			NPC->client->ps.speed = s_duelPace[NPC->s.number] == level.time ? Jedi_DuelPace() : NPCInfo->stats.walkSpeed;
+			if ( s_quickStep[NPC->s.number] == level.time )
+			{
+				NPC->client->ps.speed *= 1.4f;
+			}
 		}
 		else
 		{
