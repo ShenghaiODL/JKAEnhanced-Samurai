@@ -1,0 +1,59 @@
+{
+  "name": "BOTH_AMBAN_AIM_ATTACK",
+  "base": "BOTH_ATTACK4",
+  "loops": false,
+  "loop": -1,
+  "fps": 20,
+  "gun": "weapons2/mando_rifle/mando_rifle.glm",
+  "frames": [0, 1],
+  "length": 7,
+  "max_step": 4,
+  "torso": {
+    "cranium": [0, 15, 0]
+  },
+  "carry": {
+    "height": 1.0,
+    "at": [9, -5, 2.5],
+    "turn": [0, 0, 0]
+  },
+  "right": {
+    "point": [0, 1.8, 2.0],
+    "fingers": [0.1, -1, 0.8],
+    "palm": [1, 0.1, 0],
+    "elbow": [0, -0.6, -1],
+    "index": [25, 35],
+    "grip": [60, 70],
+    "thumb": [25, 15]
+  },
+  "left": {
+    "point": [0, -14, 2.0],
+    "fingers": [-0.8, -0.6, 0.1],
+    "palm": [0.1, 0, 1],
+    "elbow": [0.2, 0.5, -1],
+    "index": [50, 60],
+    "grip": [50, 60],
+    "thumb": [20, 10]
+  },
+  "keys": [
+    {
+      "frame": 0,
+      "move": [0, 0, 0],
+      "turn": [0, 0, 0]
+    },
+    {
+      "frame": 1,
+      "move": [-2.0, 0, 0.5],
+      "turn": [-7, 0, 0]
+    },
+    {
+      "frame": 6,
+      "move": [0, 0, 0],
+      "turn": [0, 0, 0]
+    }
+  ],
+  "also": {
+    "BOTH_AMBAN_AIM_READY": [0, 1, -1, 20],
+    "BOTH_AMBAN_CROUCH_AIM_ATTACK": [0, 7, -1, 20],
+    "BOTH_AMBAN_CROUCH_AIM_READY": [0, 1, -1, 20]
+  }
+}

@@ -4575,6 +4575,7 @@ static int CG_UnarmedWeapon( void )
 	return cg.snap->ps.weapons[WP_MELEE] ? WP_MELEE : WP_NONE;
 }
 
+extern void CG_LogWeaponKey( const char *key );
 static int holsteredWeapon = WP_NONE;	// what the last holster put away (not saved: a load forgets it)
 
 // put the weapon away (no weapon select bar), remembering what it was
@@ -4599,6 +4600,7 @@ static void CG_HolsterWeapon( void )
 // one that was put away (if you still have it)
 void CG_Holster_f( void )
 {
+	CG_LogWeaponKey( "holster" );
 	if ( !cg.snap || CG_WeaponsLocked() || cg.snap->ps.stats[STAT_HEALTH] <= 0 )
 	{
 		return;
@@ -4833,6 +4835,7 @@ static void CG_WheelClose( qboolean confirm )
 		}
 		else if ( CG_WheelWeaponUsable( pick ) && pick != cg.snap->ps.weapon )
 		{
+			CG_LogWeaponKey( "wheel" );
 			cg.weaponSelect = pick;
 		}
 	}

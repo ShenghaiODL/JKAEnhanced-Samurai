@@ -2541,6 +2541,28 @@ void CG_DrawWeaponSelect( void )
 
 /*
 ===============
+CG_LogWeaponKey
+
+debuglog: one line per weapon key press, with everything that can refuse a swap
+===============
+*/
+void CG_LogWeaponKey( const char *key )
+{
+	extern cvar_t *g_debugDamage;
+	if ( !g_debugDamage || !g_debugDamage->integer || !cg.snap || !g_entities[0].client )
+	{
+		return;
+	}
+	const playerState_t *ps = &g_entities[0].client->ps;
+	Com_Printf( "weaponswap: key %s %s, selected %d, holding %d, state %d, weaponTime %d, torso %d/%d, legs %d/%d, locked %d, eFlags %x, viewEntity %d, powers %x, gripping %d, last pick %d ms ago\n",
+		key, CG_Argv( 1 ), cg.weaponSelect, ps->weapon, ps->weaponstate, ps->weaponTime,
+		ps->torsoAnim, ps->torsoAnimTimer, ps->legsAnim, ps->legsAnimTimer,
+		( g_entities[0].flags & FL_LOCK_PLAYER_WEAPONS ) ? 1 : 0, ps->eFlags, ps->viewEntity,
+		ps->forcePowersActive, ps->forceGripEntityNum, cg.time - cg.weaponSelectTime );
+}
+
+/*
+===============
 CG_WeaponSelectable
 ===============
 */
@@ -2653,6 +2675,8 @@ extern qboolean WP_GripScroll( gentity_t *self, int dir );
 void CG_NextWeapon_f( void ) {
 	int		i;
 	int		original;
+
+	CG_LogWeaponKey( "next" );
 
 	if ( !cg.snap ) {
 		return;
@@ -2862,6 +2886,8 @@ void CG_PrevWeapon_f( void ) {
 	int		i;
 	int		original;
 
+	CG_LogWeaponKey( "prev" );
+
 	if ( !cg.snap ) {
 		return;
 	}
@@ -3004,6 +3030,8 @@ CG_Weapon_f
 void CG_Weapon_f( void )
 {
 	int		num;
+
+	CG_LogWeaponKey( "weapon" );
 
 	if ( cg.weaponSelectTime + 200 > cg.time )
 	{
@@ -3254,6 +3282,7 @@ switch/toggle logic. Guard checks mirror CG_Weapon_f.
 */
 void CG_WeaponSlot_f( void )
 {
+	CG_LogWeaponKey( "slot" );
 	if ( cg.weaponSelectTime + 200 > cg.time )
 	{
 		return;

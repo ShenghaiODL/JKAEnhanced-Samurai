@@ -1,0 +1,55 @@
+{
+  "name": "BOTH_AMBAN_IDLE",
+  "base": "TORSO_WEAPONIDLE3",
+  "loops": true,
+  "loop": 0,
+  "fps": 20,
+  "gun": "weapons2/mando_rifle/mando_rifle.glm",
+  "frames": [0, 1],
+  "length": 64,
+  "torso": {},
+  "carry": {
+    "height": 0.5,
+    "at": [4, -5, 1],
+    "turn": [-18, 35, 0]
+  },
+  "right": {
+    "point": [0, 1.8, 2.0],
+    "fingers": [0.1, -1, 0.0],
+    "palm": [1, 0.1, 0],
+    "elbow": [-0.4, -0.8, -0.5],
+    "index": [25, 35],
+    "grip": [60, 70],
+    "thumb": [25, 15]
+  },
+  "left": {
+    "point": [0, -14, 2.0],
+    "fingers": [-0.8, -0.6, 0.1],
+    "palm": [0.1, 0, 1],
+    "elbow": [0.2, 0.5, -1],
+    "index": [50, 60],
+    "grip": [50, 60],
+    "thumb": [20, 10]
+  },
+  "keys": [
+    {
+      "frame": 0,
+      "move": [0, 0, 0],
+      "turn": [0, 0, 0]
+    },
+    {
+      "frame": 30,
+      "move": [0, 0, 0.35],
+      "turn": [-0.8, 0, 0]
+    },
+    {
+      "frame": 64,
+      "move": [0, 0, 0],
+      "turn": [0, 0, 0]
+    }
+  ],
+  "also": {
+    "BOTH_AMBAN_READY": [0, 1, -1, 20],
+    "BOTH_AMBAN_CROUCH_IDLE": [0, 64, 0, 20]
+  }
+}

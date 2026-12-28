@@ -123,6 +123,7 @@ extern qboolean	stop_icarus;
 extern qboolean	MatrixMode;
 
 extern cvar_t	*g_spskill;
+extern cvar_t	*g_debugDamage;
 extern cvar_t	*g_timescale;
 extern cvar_t	*g_saberMoveSpeed;
 extern cvar_t	*g_saberAutoBlocking;
@@ -5707,6 +5708,23 @@ extern cvar_t	*g_skippingcin;
 	// perform a pmove
 	Pmove( &pm );
 	pm.gent = 0;
+
+	if ( ent->s.number == 0 && g_debugDamage && g_debugDamage->integer )
+	{//debuglog: a picked weapon that still isn't in hand after 2 s, and what holds it
+		static int waitStart = 0;
+		if ( ucmd->weapon == client->ps.weapon || !client->ps.weapons[ucmd->weapon] || waitStart > level.time )
+		{
+			waitStart = level.time;
+		}
+		else if ( level.time - waitStart > 2000 )
+		{
+			waitStart = level.time;
+			gi.Printf( "weaponswap: STUCK, picked %d, holding %d, state %d, weaponTime %d, fireDelay %d, torso %d/%d, legs %d/%d, saberMove %d, pm_flags %x, pm_time %d, powers %x\n",
+				ucmd->weapon, client->ps.weapon, client->ps.weaponstate, client->ps.weaponTime, client->fireDelay,
+				client->ps.torsoAnim, client->ps.torsoAnimTimer, client->ps.legsAnim, client->ps.legsAnimTimer,
+				client->ps.saberMove, client->ps.pm_flags, client->ps.pm_time, client->ps.forcePowersActive );
+		}
+	}
 
 	if ( ent->s.number == 0 && WP_SaberRules() )
 	{//(not in G_CheckClampUcmd: cgame prediction runs that too)

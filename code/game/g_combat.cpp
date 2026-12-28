@@ -5999,6 +5999,12 @@ static qboolean G_TryNonLethal( gentity_t *targ, gentity_t *attacker, int mod, i
 	{
 		return qfalse;
 	}
+	if ( (dflags&DAMAGE_NO_KILL)
+		&& targ->client->ps.legsAnim >= BOTH_PLAYER_PA_1 && targ->client->ps.legsAnim <= BOTH_PLAYER_PA_3_FLY
+		&& PM_LockedAnim( targ->client->ps.legsAnim ) )
+	{//mid-grapple: only its last blow knocks out, so the throw plays to the end
+		return qfalse;
+	}
 	// the blow has already taken them to 0 (or the no-kill clamp left them at 1); the neutralize
 	// code only works on the living, so stand them back up at 1 for the check
 	const int savedHealth = targ->health;
