@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 //
 
 #include "b_local.h"
+#include "AI_JediTrace.h"
 #include "anims.h"
 #include "g_functions.h"
 #include "say.h"
@@ -76,6 +77,7 @@ cvar_t		*d_aiDebug;				// draw nerve / decision info over NPC heads
 cvar_t		*d_nerveLog;			// print nerve events (-1 all, else entity number)
 cvar_t		*d_aiLog;				// print brain decisions (-1 all, else entity number)
 cvar_t		*d_jediStall;			// print why a saber NPC in reach has stopped swinging/moving (Release-safe)
+cvar_t		*d_jediMove;			// log which code changes a saber NPC's movement (-1 all, else entity number)
 cvar_t		*d_slowmodeath;
 
 extern qboolean	stop_icarus;
@@ -2294,7 +2296,9 @@ void NPC_ExecuteBState ( gentity_t *self)//, int msec )
 
 	if ( !NPC->next_roff_time || NPC->next_roff_time < level.time )
 	{//If we were following a roff, we don't do normal pmoves.
+		JM_Final( NPC );//(d_jediMove log)
 		ClientThink( NPC->s.number, &ucmd );
+		JM_AfterClient( NPC );
 	}
 	else
 	{
@@ -2523,7 +2527,8 @@ void NPC_Think ( gentity_t *self)//, int msec )
 			if ( d_jediStall && d_jediStall->integer && NPC->client->ps.weapon == WP_SABER
 				&& NPC->enemy && NPC->enemy->client && NPC->health > 0 )
 			{
-				if ( ucmd.forwardmove || ucmd.rightmove || ( ucmd.buttons & ( BUTTON_ATTACK | BUTTON_ALT_ATTACK ) )
+				const qboolean strict = (qboolean)( d_jediStall->integer >= 2 );//sidesteps don't count, 1 s
+				if ( ucmd.forwardmove || ( ucmd.rightmove && !strict ) || ( ucmd.buttons & ( BUTTON_ATTACK | BUTTON_ALT_ATTACK ) )
 					|| PM_SaberInAttack( NPC->client->ps.saberMove )
 					|| !TIMER_Done( NPC, "bossStageRecover" )//a boss stage transition stands still on purpose
 					|| level.time < s_jediActive[n] || s_jediActive[n] == 0
@@ -2531,7 +2536,7 @@ void NPC_Think ( gentity_t *self)//, int msec )
 				{
 					s_jediActive[n] = level.time;
 				}
-				else if ( level.time - s_jediActive[n] > 2000 && level.time - s_jediStallPrint[n] > 2000 )
+				else if ( level.time - s_jediActive[n] > ( strict ? 1000 : 2000 ) && level.time - s_jediStallPrint[n] > 2000 )
 				{
 					s_jediStallPrint[n] = level.time;
 					extern qboolean AI_JediEnemyOpen( const gentity_t *npc );
@@ -2548,6 +2553,16 @@ void NPC_Think ( gentity_t *self)//, int msec )
 						!TIMER_Done( NPC, "parryStaggered" ), !TIMER_Done( NPC, "attackDelay" ), !TIMER_Done( NPC, "noRetreat" ),
 						NPCInfo->scriptFlags, NPCInfo->neutralState, ps->stasisTime > level.time,
 						NPC->painDebounceTime > level.time, ps->groundEntityNum );
+					static const char *moveTimers[] = { "moveforward", "moveback", "movenone", "lastmoveforward", "strafeLeft",
+						"strafeRight", "noStrafe", "noRetreat", "walking", "roamTime", "jediTactic" };
+					char line[512];
+					line[0] = 0;
+					for ( int i = 0; i < (int)ARRAY_LEN( moveTimers ); i++ )
+					{
+						Q_strcat( line, sizeof( line ), TIMER_Exists( NPC, moveTimers[i] )
+							? va( " %s %d", moveTimers[i], TIMER_Get( NPC, moveTimers[i] ) - level.time ) : va( " %s -", moveTimers[i] ) );
+					}
+					gi.Printf( S_COLOR_YELLOW "  timers (ms left):%s\n", line );
 				}
 			}
 			else
@@ -2607,7 +2622,8 @@ void NPC_InitAI ( void )
 	d_aiDebug = gi.cvar ( "d_aiDebug", "0", CVAR_CHEAT );
 	d_nerveLog = gi.cvar ( "d_nerveLog", "0", CVAR_CHEAT );
 	d_aiLog = gi.cvar ( "d_aiLog", "0", CVAR_CHEAT );
-	d_jediStall = gi.cvar ( "d_jediStall", "0", 0 );//JKEnhanced: 1 = report saber NPCs stuck in reach for 2 s+
+	d_jediStall = gi.cvar ( "d_jediStall", "0", 0 );//JKEnhanced: 1 = report saber NPCs stuck in reach for 2 s+, 2 = 1 s+ and sidesteps count as stuck
+	d_jediMove = gi.cvar ( "d_jediMove", "0", 0 );//JKEnhanced: AI_JediTrace.h
 
 	//0 = never (BORING)
 	//1 = kyle only
