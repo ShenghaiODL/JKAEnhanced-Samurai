@@ -30,6 +30,7 @@ extern qboolean		NPC_CanSurrender( void );
 extern void			NPC_Surrender( void );
 extern void			NPC_BSRemove( void );
 extern int			PM_PickAnim( gentity_t *self, int minAnim, int maxAnim );
+extern qboolean		PM_LockedAnim( int anim );
 
 static const char *neutralStateNames[NS_NUM] =
 {
@@ -520,6 +521,15 @@ void G_Neutralize( gentity_t *npc, gentity_t *attacker, int how )
 static int s_downedAnim[MAX_GENTITIES];	//the pose they went down in, so a bump puts them back in the same one
 static void Neutral_SetDownedAnim( gentity_t *npc )
 {
+	playerState_t *ps = &npc->client->ps;
+	if ( PM_LockedAnim( ps->torsoAnim ) || PM_LockedAnim( ps->legsAnim ) )
+	{//a grapple anim refuses to be replaced while its timer runs, so the body froze in it
+		if ( ps->eFlags & (EF_HELD_BY_WAMPA|EF_HELD_BY_RANCOR|EF_HELD_BY_SAND_CREATURE) )
+		{//still in a creature's grip: lie down once it lets go
+			return;
+		}
+		ps->torsoAnimTimer = ps->legsAnimTimer = 0;
+	}
 	int anim = s_downedAnim[npc->s.number];
 	if ( npc->NPC->neutralTime == level.time || anim < BOTH_DEATH1 || anim > BOTH_DEATH25 )
 	{//just went down (or after a load): pick one
@@ -727,7 +737,10 @@ qboolean NPC_NeutralThink( void )
 		{//something (pain, a push) knocked us out of the pose
 			Neutral_SetDownedAnim( NPC );
 		}
-		NPC->client->ps.torsoAnimTimer = NPC->client->ps.legsAnimTimer = Q3_INFINITE;
+		if ( Neutral_InDownedAnim( NPC ) )
+		{
+			NPC->client->ps.torsoAnimTimer = NPC->client->ps.legsAnimTimer = Q3_INFINITE;
+		}
 		{//still a corpse to doors and movers; solid to people only once nobody is standing in us
 		 //(a stealth takedown leaves the player right on top of the body)
 			qboolean overlapped = qfalse;

@@ -5959,6 +5959,10 @@ void PM_TorsoAnimation( void )
 			else
 				PM_SetAnim(pm, SETANIM_TORSO, cyclerDucked ? BOTH_AMBAN_CROUCH_IDLE : BOTH_AMBAN_IDLE, SETANIM_FLAG_NORMAL);
 		}
+		else if( pm->ps->weapon == WP_Z6_ROTARY && !weaponBusy && PM_RunningAnim( pm->ps->legsAnim ) )
+		{//too heavy to run with loose arms: keep the carry
+			PM_SetAnim(pm,SETANIM_TORSO,BOTH_MINIGUN_IDLE,SETANIM_FLAG_NORMAL);
+		}
 		else if( pm->ps->legsAnim == BOTH_RUN1 && !weaponBusy )
 		{
 			PM_SetAnim(pm,SETANIM_TORSO,BOTH_RUN1,SETANIM_FLAG_NORMAL);
@@ -6400,6 +6404,8 @@ void PM_TorsoAnimation( void )
 				&& pm->ps->weapon != WP_FLECHETTE
 				&& pm->ps->weapon != WP_ROCKET_LAUNCHER
 				&& pm->ps->weapon != WP_CONCUSSION
+				&& pm->ps->weapon != WP_CYCLER_RIFLE
+				&& ( pm->ps->weapon != WP_Z6_ROTARY || pm->ps->legsAnim == BOTH_MINIGUN_WALK1 || pm->ps->legsAnim == BOTH_MINIGUN_WALKBACK1 )//its walks have their own arms
 				&& ( PM_RunningAnim( pm->ps->legsAnim )
 					|| (PM_WalkingAnim( pm->ps->legsAnim ) && (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()))
 					|| PM_JumpingAnim( pm->ps->legsAnim )
