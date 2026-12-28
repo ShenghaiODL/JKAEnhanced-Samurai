@@ -7457,6 +7457,15 @@ static qboolean Jedi_StepAround( int fwd, int right, int blockedBy )
 //any way out: back, diagonally back, or sideways
 static qboolean Jedi_HasWayBack( void )
 {
+	trace_t	tr;
+	vec3_t	mins;
+	VectorCopy( NPC->mins, mins );
+	mins[2] += STEPSIZE;
+	gi.trace( &tr, NPC->currentOrigin, mins, NPC->maxs, NPC->currentOrigin, NPC->s.number, NPC->clipmask|CONTENTS_BOTCLIP, (EG2_Collision)0, 0 );
+	if ( tr.startsolid )
+	{//overlapping something: every direction would read as blocked, and the move itself isn't stopped
+		return qtrue;
+	}
 	return (qboolean)( NPC_MoveDirClear( -127, 0, qfalse )
 		|| NPC_MoveDirClear( -127, 127, qfalse ) || NPC_MoveDirClear( -127, -127, qfalse )
 		|| NPC_MoveDirClear( 0, 127, qfalse ) || NPC_MoveDirClear( 0, -127, qfalse ) );
@@ -8619,6 +8628,7 @@ static qboolean Jedi_CheckRepulse( void )
 {
 	if ( NPC->client->ps.forcePowerLevel[FP_REPULSE] <= FORCE_LEVEL_0
 		|| !NPC->enemy
+		|| Jedi_Defending( NPC )//(gives ground, so a riposte gets its chance)
 		|| !TIMER_Done( NPC, "repulseCD" )
 		|| NPC->client->ps.groundEntityNum == ENTITYNUM_NONE
 		|| PM_SaberInAttack( NPC->client->ps.saberMove )

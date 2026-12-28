@@ -1185,24 +1185,24 @@ extern qboolean g_forceIgnoreReserve;
 qboolean AI_JediCorneredPush( gentity_t *npc )
 {
 	const int pushLevel = Q_max( (int)FORCE_LEVEL_1, npc->client->ps.forcePowerLevel[FP_PUSH] );
-	if ( npc->client->ps.weaponTime > 0
+	if ( npc->client->ps.weaponTime > 0 || SelfDown( npc )
 		|| Distance( npc->currentOrigin, npc->enemy->currentOrigin ) >= forcePushPullRadius[pushLevel] - 16
 		|| !InFront( npc->enemy->currentOrigin, npc->currentOrigin, npc->client->ps.viewangles, 0.5f ) )
 	{
 		return qfalse;
 	}
 	g_forceIgnoreReserve = qtrue;//(survival, like a counter)
-	const qboolean can = CanUse( npc, FP_PUSH );
-	if ( can )
+	if ( CanUse( npc, FP_PUSH ) )
 	{
 		ForceThrow( npc, qfalse );
 	}
 	g_forceIgnoreReserve = qfalse;
-	if ( can )
-	{
-		AI_JediForceLog( npc, "FORCE push - cornered, makes room" );
+	if ( npc->client->ps.weaponTime <= 0 )
+	{//it didn't come out (ForceThrow can refuse): may try again
+		return qfalse;
 	}
-	return can;
+	AI_JediForceLog( npc, "FORCE push - cornered, makes room" );
+	return qtrue;
 }
 
 enum { CK_NONE, CK_CHANNEL, CK_REPULSE, CK_HEAL, CK_THROWN };

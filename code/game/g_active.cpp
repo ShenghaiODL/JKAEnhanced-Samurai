@@ -4662,7 +4662,7 @@ void G_CheckMovingLoopingSounds( gentity_t *ent, usercmd_t *ucmd )
 extern cvar_t *g_saberGuardPace;
 static qboolean G_GuardPaced( gentity_t *ent, const usercmd_t *ucmd )
 {
-	static int		s_checked = 0;
+	static int		s_checked = 0, s_seen = -10000;
 	static qboolean	s_near = qfalse, s_on = qfalse;
 	playerState_t	*ps = &ent->client->ps;
 	qboolean		on = qfalse;
@@ -4678,11 +4678,21 @@ static qboolean G_GuardPaced( gentity_t *ent, const usercmd_t *ucmd )
 			s_near = qfalse;
 			for ( int i = 1; i < globals.num_entities && !s_near; i++ )
 			{
-				const gentity_t *e = &g_entities[i];
+				gentity_t *e = &g_entities[i];
 				s_near = (qboolean)( e->inuse && e->client && e->NPC && e->health > 0
 					&& ( e->enemy == ent || ent->enemy == e ) && e->client->playerTeam != ent->client->playerTeam
 					&& e->client->ps.weapon == WP_SABER && e->client->ps.SaberActive()
-					&& DistanceSquared( e->currentOrigin, ent->currentOrigin ) < range * range );
+					&& DistanceSquared( e->currentOrigin, ent->currentOrigin ) < range * range
+					&& fabs( e->currentOrigin[2] - ent->currentOrigin[2] ) < 96.0f//(stairs yes, another floor no)
+					&& G_ClearLOS( ent, ent->client->renderInfo.eyePoint, e ) );
+			}
+			if ( s_near )
+			{
+				s_seen = level.time;
+			}
+			else if ( level.time >= s_seen && level.time - s_seen < 500 )
+			{//(a pillar between you for a moment doesn't flicker it)
+				s_near = qtrue;
 			}
 		}
 		on = s_near;
