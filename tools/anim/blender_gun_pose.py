@@ -18,6 +18,8 @@ import jkaskel as js  # noqa: E402
 E = {}          # the open pose: builder, spec, solved frames, objects
 CARRY = ("height", "soft", "lag", "follow", "bob", "sway")
 BENDS = ("index", "grip", "thumb")
+OBJECTS = {"body": "Body", "gun": "Gun", "carry": "Move the gun", "right": "Right grip", "left": "Left grip",
+           "relbow": "Right elbow", "lelbow": "Left elbow"}
 
 
 def mesh_object(name, model, rgb):
@@ -129,12 +131,25 @@ def show(*_):
     E["gun"].matrix_world = Matrix(E["guns"][k])
 
 
+def relink(*_):
+    """Undo and redo replace every object: find ours again. The pose itself is kept."""
+    if not E or any(n not in bpy.data.objects for n in OBJECTS.values()):
+        return False                              # undone past the start, or a handle deleted: redo brings it back
+    E.update({k: bpy.data.objects[n] for k, n in OBJECTS.items()}, seen=None)
+    return True
+
+
 def tick():
     try:
         refresh()
-    except (ReferenceError, KeyError):            # scene was closed or a handle deleted
-        E.clear()
+    except ReferenceError:
+        relink()
     return 0.05
+
+
+def first_undo():
+    with bpy.context.temp_override(window=bpy.context.window_manager.windows[0]):
+        bpy.ops.ed.undo_push(message="Open gun pose")  # so undo stops at the opened pose
 
 
 def redo(self, context):
@@ -160,7 +175,10 @@ class GUNPOSE_OT_save(bpy.types.Operator):
     bl_idname, bl_label = "gunpose.save", "Save pose file"
 
     def execute(self, context):
-        refresh()
+        try:
+            refresh()
+        except ReferenceError:                    # handles gone: save the last good pose
+            pass
         js.write_bytes(E["path"], gp.dump(E["spec"]).encode())
         self.report({"INFO"}, "Saved " + os.path.basename(E["path"]))
         return {"FINISHED"}
@@ -199,6 +217,9 @@ def main():
     if len(args) >= 2:
         open_pose(os.path.abspath(args[0]), args[1])
         if not bpy.app.background:
+            bpy.app.handlers.undo_post.append(relink)
+            bpy.app.handlers.redo_post.append(relink)
+            bpy.app.timers.register(first_undo, first_interval=0.2)
             bpy.app.timers.register(tick, first_interval=0.5)
 
 

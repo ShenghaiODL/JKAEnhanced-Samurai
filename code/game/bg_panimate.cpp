@@ -5959,8 +5959,9 @@ void PM_TorsoAnimation( void )
 			else
 				PM_SetAnim(pm, SETANIM_TORSO, cyclerDucked ? BOTH_AMBAN_CROUCH_IDLE : BOTH_AMBAN_IDLE, SETANIM_FLAG_NORMAL);
 		}
-		else if( pm->ps->weapon == WP_Z6_ROTARY && !weaponBusy && PM_RunningAnim( pm->ps->legsAnim ) )
-		{//too heavy to run with loose arms: keep the carry
+		else if( pm->ps->weapon == WP_Z6_ROTARY && !weaponBusy
+			&& ( PM_RunningAnim( pm->ps->legsAnim ) || PM_JumpingAnim( pm->ps->legsAnim ) || PM_SwimmingAnim( pm->ps->legsAnim ) ) )
+		{//too heavy for loose arms: keep the carry
 			PM_SetAnim(pm,SETANIM_TORSO,BOTH_MINIGUN_IDLE,SETANIM_FLAG_NORMAL);
 		}
 		else if( pm->ps->legsAnim == BOTH_RUN1 && !weaponBusy )
