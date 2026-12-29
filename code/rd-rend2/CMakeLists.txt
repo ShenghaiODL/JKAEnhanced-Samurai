@@ -21,6 +21,7 @@ set(SPRend2Files
 	"${SPDir}/rd-rend2/G2_bones.cpp"
 	"${SharedDir}/rd-rend2/G2_gore_r2.cpp"
 	"${SharedDir}/rd-rend2/G2_gore_r2.h"
+	"${SharedDir}/rd-rend2/g2_anim_curve.h"
 	"${SPDir}/rd-rend2/G2_misc.cpp"
 	"${SPDir}/rd-rend2/G2_surfaces.cpp"
 	"${SharedDir}/rd-rend2/tr_allocator.cpp"
