@@ -1,14 +1,15 @@
-"""Repair three stock red (Strong) wind-ups.
+"""Repair five stock red (Strong) wind-ups.
 
   python fix_windups.py <folder with the _humanoid files> <new output folder>
 
-BOTH_S3_S1_TL, _L and _BL have the right upper arm half a turn round, so the arm
-flips when the clip starts and again when the strike starts. This turns it back.
+One upper arm is half a turn round in them (right arm in BOTH_S3_S1_TL, _L and _BL,
+left arm in _R and _BR), so it flips when the clip starts and again when the strike
+starts. This turns it back.
 The shoulder, elbow, forearm, hand and blade stay exactly where they were.
 In BOTH_S3_S1_TL the left hand also stays with the hilt. At the widest point the arm is
 too short to hold it, so there the shoulder leans in and the hand trails a little.
 
-Works on the file with our gun clips in it. New frames go at the end and
+Start from the file with our gun clips in it, before any repair. New frames go at the end and
 animation.cfg points at them, so no existing frame changes.
 """
 import os
@@ -22,7 +23,9 @@ import jkaskel as js  # noqa: E402
 from gunpose import Hand, encode, rot_from_vec, rotvec, smooth  # noqa: E402
 from jkaskel import axis_rot, clean_rot, glamerge, rigid, unit  # noqa: E402
 
-CLIPS = {"BOTH_S3_S1_TL": (12689, 23), "BOTH_S3_S1__L": (12772, 26), "BOTH_S3_S1_BL": (12649, 22)}
+CLIPS = {"BOTH_S3_S1_TL": (12689, 23), "BOTH_S3_S1__L": (12772, 26), "BOTH_S3_S1_BL": (12649, 22),
+         "BOTH_S3_S1__R": (12798, 23), "BOTH_S3_S1_BR": (12671, 18)}
+SIDE = {"BOTH_S3_S1_TL": "r", "BOTH_S3_S1__L": "r", "BOTH_S3_S1_BL": "r", "BOTH_S3_S1__R": "l", "BOTH_S3_S1_BR": "l"}
 SHOULDER_MAX = 18.0         # extra collarbone turn, degrees (keeps it inside what stock saber clips use)
 GRIP = "BOTH_S3_S1_TL"      # the one that lets go of the hilt
 # Which way the elbow normally folds, and how much of that the helper bone takes.
@@ -143,7 +146,7 @@ def hold_hilt(sk, worlds, strike):
 
 def repaired(sk, cfg, name):
     first, count = CLIPS[name]
-    worlds = [untwist(sk, sk.world(f), "r") for f in range(first, first + count)]
+    worlds = [untwist(sk, sk.world(f), SIDE[name]) for f in range(first, first + count)]
     miss = 0.0
     if name == GRIP:
         worlds, miss = hold_hilt(sk, worlds, sk.world(cfg["BOTH_A3_TL_BR"][0]))
