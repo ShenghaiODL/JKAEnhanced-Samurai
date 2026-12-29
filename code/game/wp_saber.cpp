@@ -2559,6 +2559,8 @@ static int s_strikeTime[MAX_GENTITIES];//last time each fighter was in a strike
 //the last swing that cut each fighter: who swung (entity number + 1) and their swing id. Not saved.
 static int s_cutBy[MAX_GENTITIES];
 static int s_cutSwing[MAX_GENTITIES];
+static int s_cutTime[MAX_GENTITIES];
+static qboolean s_cutPlain[MAX_GENTITIES];//an ordinary swing. A kata or spin is many slashes under one id
 extern cvar_t *g_debugParry;
 //the side the swing on its way comes at (WP_SaberSwingFlank), and since when: a wind-up or turn
 //toward a new side starts a new one. 0 = not swinging. For an NPC guard's side memory.
@@ -3059,7 +3061,9 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 		return deflected;
 	}
 	//a swing that already cut them can still be stopped, but it's no perfect parry any more
-	const qboolean	hadCut = (qboolean)( s_cutBy[d] == attacker->s.number + 1 && s_cutSwing[d] == s_swingId[attacker->s.number] );
+	//(a kata or spin: only for a moment, its next slash can be parried again)
+	const qboolean	hadCut = (qboolean)( s_cutBy[d] == attacker->s.number + 1 && s_cutSwing[d] == s_swingId[attacker->s.number]
+		&& ( s_cutPlain[d] || ( level.time >= s_cutTime[d] && level.time - s_cutTime[d] < 300 ) ) );
 	qboolean		perfect = (qboolean)( !hadCut && WP_InPerfectParryWindowVs( defender, attacker, qfalse ) );
 	if ( hadCut && g_debugParry && g_debugParry->integer )
 	{
@@ -3695,6 +3699,8 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 	s_dealt[v] += take;
 	s_cutBy[v] = attacker->s.number + 1;
 	s_cutSwing[v] = id;
+	s_cutTime[v] = level.time;
+	s_cutPlain[v] = (qboolean)( attacker->client->ps.saberMove >= LS_A_TL2BR && attacker->client->ps.saberMove <= LS_A_T2B );
 	*damage = take;
 	return cut;
 }
