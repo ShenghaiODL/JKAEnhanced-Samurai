@@ -64,5 +64,12 @@ a cache of decoded poses (only if the frame time shows a need).
 - Frame time with 10 fighters: if the average rises by more than 5%, stop and decide on the cache.
 - The user compares both settings at `timescale 0.3`, then plays normally for cuts and clashes.
 
+## Changed while building (2026-12-29)
+- **Positions are joint positions.** A stored bone turns around the model's origin, so moving and turning
+  it separately threw shoulders and hands off. Each bone now turns around its own joint.
+- **Clip changes keep today's straight mix** instead of blending by rotation. Two clips can be half a turn
+  apart, and blending by angle then flips from one way round to the other. Limbs still thin a little there.
+- **The trailing step also gave thinned limbs their size back.** That part stays on, without the lag.
+
 ## Left to the builder
 File layout, helper names, and how the test run logs the blade.
