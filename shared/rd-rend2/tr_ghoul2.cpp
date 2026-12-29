@@ -2112,9 +2112,7 @@ static void G2_TransformGhoulBones(
 
 		// master smoothing control
 		float val = r_Ghoul2AnimSmooth->value;
-		// the curve is smooth already, so only ragdolls still need this
-		const bool wantSmoothing = !G2_UseAnimCurve() || (ghoul2.mFlags & GHOUL2_RAG_STARTED);
-		if (wantSmoothing && val > 0.0f && val < 1.0f)
+		if (val > 0.0f && val < 1.0f)
 		{
 #ifndef REND2_SP
 			if (ghoul2.mFlags & GHOUL2_CRAZY_SMOOTH)
@@ -2147,6 +2145,13 @@ static void G2_TransformGhoulBones(
 						break;
 					}
 				}
+			}
+
+			if (G2_UseAnimCurve() && !(ghoul2.mFlags & GHOUL2_RAG_STARTED))
+			{
+				// The curve is smooth already, so don't mix in the last frame.
+				// SmoothLow still has to run: it gives thinned limbs their size back.
+				val = 0.0f;
 			}
 
 			ghoul2.mBoneCache->mSmoothFactor = val; // meaningless formula
