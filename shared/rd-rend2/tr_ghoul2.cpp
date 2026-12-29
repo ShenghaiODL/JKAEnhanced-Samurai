@@ -1716,15 +1716,19 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 				TB.currentFrame,
 				TB.newFrame,
 				TB.backlerp);
-			G2_CurveNeighbours(
-				TB.currentFrame,
-				TB.newFrame,
-				bone.startFrame,
-				bone.endFrame,
-				bone.animSpeed,
-				(boneFlags & BONE_ANIM_OVERRIDE_LOOP) != 0,
-				TB.beforeFrame,
-				TB.afterFrame);
+			// a clip that just ran out leaves the parent's poses in place
+			if (bone.flags & (BONE_ANIM_OVERRIDE_LOOP | BONE_ANIM_OVERRIDE))
+			{
+				G2_CurveNeighbours(
+					TB.currentFrame,
+					TB.newFrame,
+					bone.startFrame,
+					bone.endFrame,
+					bone.animSpeed,
+					(boneFlags & BONE_ANIM_OVERRIDE_LOOP) != 0,
+					TB.beforeFrame,
+					TB.afterFrame);
+			}
 		}
 
 #if DEBUG_G2_TIMING
