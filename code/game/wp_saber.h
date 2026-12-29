@@ -240,7 +240,6 @@ typedef struct saberStyleSheet_s
 	float	ownStopMult;	// times the Force this style pays for each of its own guard stops (0 = 1)
 	float	openMult;		// times how long this style stays Open when someone breaks it (0 = 1)
 	int		riposteWindow;	// ms after you can act that a riposte still holds them Open (0 = g_saberRiposteKillWindow)
-	int		readRepeats;	// blocked swings in a row from one start position before a master reads it (0 = 2)
 	int		transitionMax;	// ms a transition between swings may last; longer ones play faster (0 = g_saberTransitionCap)
 } saberStyleSheet_t;
 extern qboolean WP_SaberRules( void );
@@ -252,21 +251,17 @@ extern float WP_SaberStyleStrikeSpeed( int saberAnimLevel );
 extern float WP_SaberStyleOwnStopMult( int saberAnimLevel );
 extern float WP_SaberStyleOpenMult( int saberAnimLevel );
 extern int WP_SaberStyleRiposteWindow( int saberAnimLevel );
-extern int WP_SaberStyleReadRepeats( int saberAnimLevel );
 extern int WP_SaberStyleTransitionMax( int saberAnimLevel );
 extern qboolean WP_SaberGuardUp( gentity_t *ent );				// Guard raised and able to stop a swing
 extern int WP_SaberOpenTime( gentity_t *ent );					// ms of Open (off balance) left, 0 = not Open
 extern void WP_SaberSetOpen( gentity_t *ent, int ms );
 extern int WP_SaberOpenBy( gentity_t *victim, gentity_t *opener, int ms, const char *cause );	// SetOpen (x the style's openMult) + the opener is freed with a riposte; returns the ms
-extern int WP_SaberSwingSide( int saberMove );	// start quadrant + 1, 0 if not a directional swing
-extern const char *WP_SaberSwingSideName( int side );	// "upper left" etc., attacker's view
 enum { SWING_FLANK_CENTRE = 0, SWING_FLANK_RIGHT = 1, SWING_FLANK_LEFT = 2 };	// defender's view
 extern int WP_SaberSwingFlank( int saberMove );
 extern const char *WP_SaberFlankName( int flank );	// "your right" / "your left" / "the centre"
 extern int WP_SaberFlankGuardedAt( const gentity_t *attacker, const gentity_t *defender, int flank );	// level.time, 0 = never
 extern int WP_SaberThisSwingTime( const gentity_t *ent, int *flank );	// ms since the swing on its way began, -1 = none
 extern int WP_SaberLastParryFlank( const gentity_t *defender, int *parryTime );	// -1 = none
-extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );	// a repeat of the last swing's side, within g_saberReadMemory
 extern void WP_SaberFreeOpener( gentity_t *opener, gentity_t *victim, const char *cause, qboolean noCut = qfalse );	// the opener half of OpenBy
 extern void WP_SaberFreeOpenerThink( gentity_t *ent );	// frees an opener out of its bounce
 extern void WP_PerfectParryThink( gentity_t *player );	// the player's parry taps: miss cost, late press (each frame, after Pmove)

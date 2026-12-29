@@ -241,7 +241,6 @@ cvar_t	*g_perfectParryForceGain;
 cvar_t	*g_perfectParryMax;
 cvar_t	*g_perfectParryLate;
 cvar_t	*g_saberGuardPace;
-cvar_t	*g_saberReadMemory;
 cvar_t	*g_saberBlockedCost;
 cvar_t	*g_perfectParryMissCost;
 cvar_t	*g_heavyBlockStagger;
@@ -843,7 +842,6 @@ void G_InitCvars( void ) {
 	g_perfectParryMax = gi.cvar( "g_perfectParryMax", "500", CVAR_ARCHIVE );//saber rules: the longest perfect-parry window in ms, after every modifier
 	g_perfectParryLate = gi.cvar( "g_perfectParryLate", "30", CVAR_ARCHIVE );//saber rules: a tap this many ms after a plain stop still upgrades it to a perfect parry
 	g_saberGuardPace = gi.cvar( "g_saberGuardPace", "100", CVAR_ARCHIVE );//saber rules: how fast you (block held) and saber NPCs move in a duel, 0 = no limit
-	g_saberReadMemory = gi.cvar( "g_saberReadMemory", "1500", 0 );//saber rules: ms a master remembers which side your last swing came from
 	g_saberBlockedCost = gi.cvar( "g_saberBlockedCost", "5", 0 );//saber rules: Force the attacker pays when a raised guard stops their swing
 	g_perfectParryMissCost = gi.cvar( "g_perfectParryMissCost", "5", CVAR_ARCHIVE );//saber rules: Force a tap costs when it parries nothing
 	g_perfectParryForceGain = gi.cvar( "g_perfectParryForceGain", "5", CVAR_ARCHIVE );//Force gained on a perfect parry (on top of the refund; doubled vs heavy attacks)

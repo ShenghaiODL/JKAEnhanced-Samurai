@@ -1428,15 +1428,14 @@ qboolean WP_NPCPerfectParry( gentity_t *self )
 	}
 	const int skill = AI_JediBlockSkill( self );
 	if ( WP_SaberRules() )
-	{//masters (block skill 4-5) read a repeated side or a telegraphed heavy. No dice, no debounce.
-		extern qboolean WP_SaberRepeatedSide( gentity_t *defender, gentity_t *attacker, const char **moveName );
+	{//masters (block skill 4-5) read a telegraphed heavy. No dice, no debounce.
 		extern qboolean WP_IsHeavyAttack( const gentity_t *ent );
 		const gentity_t *foe = self->enemy;
 		if ( skill < 4 || !foe || !foe->client )
 		{
 			return qfalse;
 		}
-		s_ppDecided[n] = (qboolean)( WP_SaberRepeatedSide( self, self->enemy, NULL ) || WP_IsHeavyAttack( foe ) );
+		s_ppDecided[n] = WP_IsHeavyAttack( foe );
 		return s_ppDecided[n];
 	}
 	extern cvar_t *g_saberDeterministic;
