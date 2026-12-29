@@ -286,6 +286,9 @@ extern cvar_t	*r_noPrecacheGLA;
 
 extern cvar_t	*r_noServerGhoul2;
 extern cvar_t	*r_Ghoul2AnimSmooth;
+#ifdef REND2_SP
+extern cvar_t	*r_g2AnimCurve;
+#endif
 extern cvar_t	*r_Ghoul2UnSqashAfterSmooth;
 //extern cvar_t	*r_Ghoul2UnSqash;
 //extern cvar_t	*r_Ghoul2TimeBase=0; from single player
