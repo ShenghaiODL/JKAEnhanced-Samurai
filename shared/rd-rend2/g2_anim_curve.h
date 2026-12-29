@@ -5,27 +5,13 @@
 #include <math.h>
 #include <string.h>
 
+// A stored bone matrix turns around the model's origin. Mixing its position and rotation
+// apart from each other pulls the bone off its joint, so we keep where the joint is instead.
 struct g2AnimPose_t
 {
 	float q[4];		// rotation: w, x, y, z
-	float t[3];		// position
+	float t[3];		// where the bone's joint ends up
 };
-
-// Same numbers as MC_UnCompressQuat
-static inline void G2_PoseFromComp( const unsigned char *comp, g2AnimPose_t &out )
-{
-	unsigned short packed[7];
-	memcpy( packed, comp, sizeof( packed ) );
-
-	for ( int i = 0; i < 4; i++ )
-	{
-		out.q[i] = packed[i] / 16383.0f - 2.0f;
-	}
-	for ( int i = 0; i < 3; i++ )
-	{
-		out.t[i] = packed[4 + i] / 64.0f - 512.0f;
-	}
-}
 
 static inline float G2_QuatDot( const float a[4], const float b[4] )
 {
@@ -47,12 +33,9 @@ static inline void G2_QuatNormalize( float q[4], const float fallback[4] )
 	}
 }
 
-static inline void G2_PoseToMatrix( const g2AnimPose_t &pose, float mat[3][4] )
+static inline void G2_QuatToRotation( const float unit[4], float mat[3][4] )
 {
-	static const float noTurn[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
-	float q[4] = { pose.q[0], pose.q[1], pose.q[2], pose.q[3] };
-	G2_QuatNormalize( q, noTurn );
-	const float w = q[0], x = q[1], y = q[2], z = q[3];
+	const float w = unit[0], x = unit[1], y = unit[2], z = unit[3];
 
 	mat[0][0] = 1.0f - 2.0f * ( y * y + z * z );
 	mat[0][1] = 2.0f * ( x * y - w * z );
@@ -63,10 +46,37 @@ static inline void G2_PoseToMatrix( const g2AnimPose_t &pose, float mat[3][4] )
 	mat[2][0] = 2.0f * ( x * z - w * y );
 	mat[2][1] = 2.0f * ( y * z + w * x );
 	mat[2][2] = 1.0f - 2.0f * ( x * x + y * y );
+}
 
+// Reads the numbers the way MC_UnCompressQuat does. joint = the bone's origin in the base pose.
+static inline void G2_PoseFromComp( const unsigned char *comp, const float joint[3], g2AnimPose_t &out )
+{
+	static const float noTurn[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	unsigned short packed[7];
+	memcpy( packed, comp, sizeof( packed ) );
+
+	for ( int i = 0; i < 4; i++ )
+	{
+		out.q[i] = packed[i] / 16383.0f - 2.0f;
+	}
+	G2_QuatNormalize( out.q, noTurn );
+
+	float mat[3][4];
+	G2_QuatToRotation( out.q, mat );
 	for ( int i = 0; i < 3; i++ )
 	{
-		mat[i][3] = pose.t[i];
+		out.t[i] = packed[4 + i] / 64.0f - 512.0f
+			+ mat[i][0] * joint[0] + mat[i][1] * joint[1] + mat[i][2] * joint[2];
+	}
+}
+
+// Back to a stored-style matrix. The pose's q must have length 1, as all functions here leave it.
+static inline void G2_PoseToMatrix( const g2AnimPose_t &pose, const float joint[3], float mat[3][4] )
+{
+	G2_QuatToRotation( pose.q, mat );
+	for ( int i = 0; i < 3; i++ )
+	{
+		mat[i][3] = pose.t[i] - ( mat[i][0] * joint[0] + mat[i][1] * joint[1] + mat[i][2] * joint[2] );
 	}
 }
 
@@ -104,24 +114,6 @@ static inline void G2_PoseCurve(
 		result.t[i] = wBefore * before.t[i] + wCur * cur.t[i] + wNext * next.t[i] + wAfter * after.t[i];
 	}
 	G2_QuatNormalize( result.q, cur.q );
-	out = result;
-}
-
-// t 0 = a, t 1 = b, turning the short way
-static inline void G2_PoseBlend( const g2AnimPose_t &a, const g2AnimPose_t &b, float t, g2AnimPose_t &out )
-{
-	const float wB = G2_QuatDot( a.q, b.q ) < 0.0f ? -t : t;
-
-	g2AnimPose_t result;
-	for ( int i = 0; i < 4; i++ )
-	{
-		result.q[i] = a.q[i] * ( 1.0f - t ) + b.q[i] * wB;
-	}
-	for ( int i = 0; i < 3; i++ )
-	{
-		result.t[i] = a.t[i] * ( 1.0f - t ) + b.t[i] * t;
-	}
-	G2_QuatNormalize( result.q, a.q );
 	out = result;
 }
 

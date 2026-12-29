@@ -29,11 +29,13 @@ static bool SameMatrix( const float a[3][4], const float b[3][4] )
 	return true;
 }
 
+static const float noPivot[3] = { 0, 0, 0 };
+
 static bool SamePose( const g2AnimPose_t &a, const g2AnimPose_t &b )
 {
 	float ma[3][4], mb[3][4];
-	G2_PoseToMatrix( a, ma );
-	G2_PoseToMatrix( b, mb );
+	G2_PoseToMatrix( a, noPivot, ma );
+	G2_PoseToMatrix( b, noPivot, mb );
 	return SameMatrix( ma, mb );
 }
 
@@ -56,13 +58,13 @@ static void TestDecode()
 {
 	const unsigned short comp[7] = { 49149, 32766, 32766, 32766, 32768, 33408, 32128 };
 	g2AnimPose_t pose;
-	G2_PoseFromComp( (const unsigned char *)comp, pose );
+	G2_PoseFromComp( (const unsigned char *)comp, noPivot, pose );
 	CHECK( Near( pose.q[0], 1.0f ) && Near( pose.q[1], 0.0f ) && Near( pose.q[2], 0.0f ) && Near( pose.q[3], 0.0f ) );
 	CHECK( Near( pose.t[0], 0.0f ) && Near( pose.t[1], 10.0f ) && Near( pose.t[2], -10.0f ) );
 
 	const float expected[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 10 }, { 0, 0, 1, -10 } };
 	float mat[3][4];
-	G2_PoseToMatrix( pose, mat );
+	G2_PoseToMatrix( pose, noPivot, mat );
 	CHECK( SameMatrix( mat, expected ) );
 }
 
@@ -77,11 +79,11 @@ static void TestMatrixLayout()
 	const float ey[3][4] = { { 0, 0, 1, 0 }, { 0, 1, 0, 0 }, { -1, 0, 0, 0 } };
 	const float ez[3][4] = { { 0, -1, 0, 0 }, { 1, 0, 0, 0 }, { 0, 0, 1, 0 } };
 	float mat[3][4];
-	G2_PoseToMatrix( x, mat );
+	G2_PoseToMatrix( x, noPivot, mat );
 	CHECK( SameMatrix( mat, ex ) );
-	G2_PoseToMatrix( y, mat );
+	G2_PoseToMatrix( y, noPivot, mat );
 	CHECK( SameMatrix( mat, ey ) );
-	G2_PoseToMatrix( z, mat );
+	G2_PoseToMatrix( z, noPivot, mat );
 	CHECK( SameMatrix( mat, ez ) );
 }
 
@@ -119,7 +121,7 @@ static void TestCurve()
 	// the bone keeps its size
 	G2_PoseCurve( TurnZ( 0 ), TurnZ( 90 ), TurnZ( 180 ), TurnZ( 270 ), 0.5f, out );
 	float mat[3][4];
-	G2_PoseToMatrix( out, mat );
+	G2_PoseToMatrix( out, noPivot, mat );
 	for ( int i = 0; i < 3; i++ )
 	{
 		CHECK( Near( mat[i][0] * mat[i][0] + mat[i][1] * mat[i][1] + mat[i][2] * mat[i][2], 1.0f ) );
@@ -144,17 +146,53 @@ static void TestNoSharpChange()
 	CHECK( Near( speedIn, speedOut, 0.5f ) );
 }
 
-static void TestBlend()
+// packs a bone turned about its own joint, the way the skeleton file stores it
+static void PackTurnX( float degrees, const float joint[3], unsigned short comp[7] )
 {
-	const g2AnimPose_t a = TurnZ( 0, 2 ), b = TurnZ( 90, 6 );
-	g2AnimPose_t flipped = b, out;
-	FlipSign( flipped );
-	G2_PoseBlend( a, flipped, 0.5f, out );
-	CHECK( SamePose( out, TurnZ( 45, 4 ) ) );
-	G2_PoseBlend( a, flipped, 0.0f, out );
-	CHECK( SamePose( out, a ) );
-	G2_PoseBlend( a, flipped, 1.0f, out );
-	CHECK( SamePose( out, b ) );
+	const float half = degrees * 3.14159265f / 360.0f;
+	const float c = std::cos( half * 2 ), s = std::sin( half * 2 );
+	const float q[4] = { std::cos( half ), std::sin( half ), 0, 0 };
+	const float t[3] = { 0, joint[1] - ( c * joint[1] - s * joint[2] ), joint[2] - ( s * joint[1] + c * joint[2] ) };
+	for ( int i = 0; i < 4; i++ )
+	{
+		comp[i] = (unsigned short)std::floor( ( q[i] + 2.0f ) * 16383.0f + 0.5f );
+	}
+	for ( int i = 0; i < 3; i++ )
+	{
+		comp[4 + i] = (unsigned short)std::floor( ( t[i] + 512.0f ) * 64.0f + 0.5f );
+	}
+}
+
+static bool JointStays( const g2AnimPose_t &pose, const float joint[3] )
+{
+	float mat[3][4];
+	G2_PoseToMatrix( pose, joint, mat );
+	for ( int i = 0; i < 3; i++ )
+	{
+		const float at = mat[i][0] * joint[0] + mat[i][1] * joint[1] + mat[i][2] * joint[2] + mat[i][3];
+		if ( !Near( at, joint[i], 0.05f ) )
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// a shoulder is far from the model's origin. It must not move when the arm turns.
+static void TestJointStaysPut()
+{
+	const float shoulder[3] = { 0, 8, 55 };
+	unsigned short comp[4][7];
+	g2AnimPose_t p[4], out;
+	const float turns[4] = { 0, 20, 140, 160 };
+	for ( int i = 0; i < 4; i++ )
+	{
+		PackTurnX( turns[i], shoulder, comp[i] );
+		G2_PoseFromComp( (const unsigned char *)comp[i], shoulder, p[i] );
+		CHECK( JointStays( p[i], shoulder ) );
+	}
+	G2_PoseCurve( p[0], p[1], p[2], p[3], 0.4f, out );
+	CHECK( JointStays( out, shoulder ) );
 }
 
 static void Neighbours( int line, int cur, int next, int start, int end, float speed, bool loop, int wantBefore, int wantAfter )
@@ -199,7 +237,7 @@ int main()
 	TestMatrixLayout();
 	TestCurve();
 	TestNoSharpChange();
-	TestBlend();
+	TestJointStaysPut();
 	TestNeighbours();
 	if ( failures )
 	{

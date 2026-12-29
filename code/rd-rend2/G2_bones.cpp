@@ -19,6 +19,7 @@
 //rww - RAGDOLL_BEGIN
 #include <float.h>
 #include "ghoul2/ghoul2_gore.h"
+#include "g2_anim_curve.h"
 //rww - RAGDOLL_END
 
 extern mdxaBone_t worldMatrix;
@@ -674,6 +675,7 @@ qboolean G2_Set_Bone_Anim_Index(
 				{
 					blist[index].blendFrame = floor(currentFrame);
 					blist[index].blendLerpFrame = floor(currentFrame);
+					blist[index].blendBeforeFrame = blist[index].blendAfterFrame = -1;
 				}
 				else
 				{
@@ -725,6 +727,17 @@ qboolean G2_Set_Bone_Anim_Index(
 							}
 						}
 					}
+
+					// remember the old clip's outer poses, its range is about to be overwritten
+					G2_CurveNeighbours(
+						(int)blist[index].blendFrame,
+						blist[index].blendLerpFrame,
+						startFrame,
+						endFrame,
+						animSpeed,
+						(blist[index].flags & BONE_ANIM_OVERRIDE_LOOP) != 0,
+						blist[index].blendBeforeFrame,
+						blist[index].blendAfterFrame);
 				}
 				// set the amount of time it's going to take to blend this anim with the last frame of the last one
 				blist[index].blendTime = blendTime;
@@ -736,6 +749,7 @@ qboolean G2_Set_Bone_Anim_Index(
 		else
 		{
 			blist[index].blendFrame = blist[index].blendLerpFrame = 0;
+			blist[index].blendBeforeFrame = blist[index].blendAfterFrame = -1;
 			blist[index].blendTime = 0;
 			modFlags &= ~(BONE_ANIM_BLEND);
 		}
@@ -743,6 +757,7 @@ qboolean G2_Set_Bone_Anim_Index(
 	else
 	{
 		blist[index].blendFrame = blist[index].blendLerpFrame = 0;
+		blist[index].blendBeforeFrame = blist[index].blendAfterFrame = -1;
 		blist[index].blendTime = blist[index].blendStart = 0;
 		// we aren't blending, so remove the option to do so
 		modFlags &= ~BONE_ANIM_BLEND;
@@ -829,6 +844,7 @@ qboolean G2_Set_Bone_Anim(CGhoul2Info *ghlInfo, boneInfo_v &blist, const char *b
 	if (index != -1)
 	{
 		blist[index].blendFrame = blist[index].blendLerpFrame = 0;
+		blist[index].blendBeforeFrame = blist[index].blendAfterFrame = -1;
 		blist[index].blendTime = 0;
 		// we aren't blending, so remove the option to do so
 		modFlags &= ~BONE_ANIM_BLEND;
@@ -1505,6 +1521,7 @@ qboolean G2_Set_Bone_Anim_No_BS(CGhoul2Info &ghoul2, const mdxaHeader_t *mod,bon
 	if (index != -1)
 	{
 		blist[index].blendFrame = blist[index].blendLerpFrame = 0;
+		blist[index].blendBeforeFrame = blist[index].blendAfterFrame = -1;
 		blist[index].blendTime = blist[index].blendStart = 0;
 		modFlags &= ~(BONE_ANIM_BLEND);
 
@@ -1525,6 +1542,7 @@ qboolean G2_Set_Bone_Anim_No_BS(CGhoul2Info &ghoul2, const mdxaHeader_t *mod,bon
 	if (index != -1)
 	{
 		blist[index].blendFrame = blist[index].blendLerpFrame = 0;
+		blist[index].blendBeforeFrame = blist[index].blendAfterFrame = -1;
 		blist[index].blendTime = 0;
 		modFlags &= ~(BONE_ANIM_BLEND);
 		blist[index].endFrame = endFrame;

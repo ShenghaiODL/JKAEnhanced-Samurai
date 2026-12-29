@@ -199,6 +199,10 @@ struct  boneInfo_t
 	int			airTime; //base is in air, be more quick and sensitive about collisions
 	//rww - RAGDOLL_END
 
+	// poses on each side of the ones we blend from, for r_g2AnimCurve. -1 = not known. Not saved.
+	int			blendBeforeFrame;
+	int			blendAfterFrame;
+
 boneInfo_t():
 	boneNumber(-1),
 	flags(0),
@@ -212,7 +216,9 @@ boneInfo_t():
 	blendTime(0),
 	blendStart(0),
 	boneBlendTime(0),
-	boneBlendStart(0)
+	boneBlendStart(0),
+	blendBeforeFrame(-1),
+	blendAfterFrame(-1)
 	{
 		matrix.matrix[0][0] = matrix.matrix[0][1] = matrix.matrix[0][2] = matrix.matrix[0][3] =
 		matrix.matrix[1][0] = matrix.matrix[1][1] = matrix.matrix[1][2] = matrix.matrix[1][3] =

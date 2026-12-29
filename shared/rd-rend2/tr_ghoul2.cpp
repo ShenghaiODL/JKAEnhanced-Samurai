@@ -1581,17 +1581,19 @@ void G2_RagGetAnimMatrix(
 	matrix = bone.animFrameMatrix;
 }
 
-static void G2_ReadPose( const mdxaHeader_t *header, int frame, int boneIndex, g2AnimPose_t &out )
+static void G2_ReadPose(
+	const mdxaHeader_t *header, int frame, int boneIndex, const float joint[3], g2AnimPose_t &out )
 {
 	const mdxaCompQuatBone_t *pool =
 		(const mdxaCompQuatBone_t *)((const byte *)header + header->ofsCompBonePool);
-	G2_PoseFromComp( pool[G2_GetBonePoolIndex( header, frame, boneIndex )].Comp, out );
+	G2_PoseFromComp( pool[G2_GetBonePoolIndex( header, frame, boneIndex )].Comp, joint, out );
 }
 
 // The pose between two stored ones. An outer pose that isn't known repeats its neighbour.
 static void G2_ReadCurvePose(
 	const mdxaHeader_t *header,
 	int boneIndex,
+	const float joint[3],
 	int before,
 	int cur,
 	int next,
@@ -1599,12 +1601,6 @@ static void G2_ReadCurvePose(
 	float lerp,
 	g2AnimPose_t &out )
 {
-	if ( lerp <= 0.0f || cur == next )
-	{
-		G2_ReadPose( header, cur, boneIndex, out );
-		return;
-	}
-
 	if ( before < 0 || before >= header->numFrames )
 	{
 		before = cur;
@@ -1615,30 +1611,40 @@ static void G2_ReadCurvePose(
 	}
 
 	g2AnimPose_t poses[4];
-	G2_ReadPose( header, before, boneIndex, poses[0] );
-	G2_ReadPose( header, cur, boneIndex, poses[1] );
-	G2_ReadPose( header, next, boneIndex, poses[2] );
-	G2_ReadPose( header, after, boneIndex, poses[3] );
+	G2_ReadPose( header, before, boneIndex, joint, poses[0] );
+	G2_ReadPose( header, cur, boneIndex, joint, poses[1] );
+	G2_ReadPose( header, next, boneIndex, joint, poses[2] );
+	G2_ReadPose( header, after, boneIndex, joint, poses[3] );
 	G2_PoseCurve( poses[0], poses[1], poses[2], poses[3], lerp, out );
 }
 
-// Works out one bone's animation on the curve, with any blend from the old clip
-static void G2_CurveBone( const SBoneCalc &TB, const mdxaHeader_t *header, int boneIndex, mdxaBone_t &out )
+// Works out one bone between cur and next on the curve
+static void G2_CurveBone(
+	const mdxaHeader_t *header,
+	int boneIndex,
+	int before,
+	int cur,
+	int next,
+	int after,
+	float lerp,
+	mdxaBone_t &out )
 {
-	g2AnimPose_t pose;
-	G2_ReadCurvePose( header, boneIndex, TB.beforeFrame, TB.currentFrame, TB.newFrame, TB.afterFrame,
-		TB.backlerp, pose );
-
-	if ( TB.blendMode )
+	if ( lerp <= 0.0f || cur == next )
 	{
-		const int oldFrame = Q_min( (int)TB.blendFrame, header->numFrames - 1 );
-		g2AnimPose_t oldPose;
-		G2_ReadCurvePose( header, boneIndex, TB.blendBeforeFrame, oldFrame, TB.blendOldFrame,
-			TB.blendAfterFrame, TB.blendFrame - (int)TB.blendFrame, oldPose );
-		G2_PoseBlend( oldPose, pose, TB.blendLerp, pose );
+		UnCompressBone( out.matrix, boneIndex, header, cur );
+		return;
 	}
 
-	G2_PoseToMatrix( pose, out.matrix );
+	const mdxaSkelOffsets_t *offsets =
+		(const mdxaSkelOffsets_t *)((const byte *)header + sizeof(mdxaHeader_t));
+	const mdxaSkel_t *skel =
+		(const mdxaSkel_t *)((const byte *)offsets + offsets->offsets[boneIndex]);
+	const float joint[3] = {
+		skel->BasePoseMat.matrix[0][3], skel->BasePoseMat.matrix[1][3], skel->BasePoseMat.matrix[2][3] };
+
+	g2AnimPose_t pose;
+	G2_ReadCurvePose( header, boneIndex, joint, before, cur, next, after, lerp, pose );
+	G2_PoseToMatrix( pose, joint, out.matrix );
 }
 
 static void G2_TransformBone( int child, CBoneCache& BC )
@@ -1677,8 +1683,13 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 			{
 				TB.blendFrame = bone.blendFrame;
 				TB.blendOldFrame = bone.blendLerpFrame;
+#ifdef REND2_SP
+				TB.blendBeforeFrame = bone.blendBeforeFrame;
+				TB.blendAfterFrame = bone.blendAfterFrame;
+#else
 				TB.blendBeforeFrame = -1;
 				TB.blendAfterFrame = -1;
+#endif
 				TB.blendLerp = (blendTime / bone.blendTime);
 				TB.blendMode = true;
 			}
@@ -1822,9 +1833,10 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 	// lerp this bone - use the temp space on the ref entity to put the bone
 	// transforms into
 	const bool useCurve = G2_UseAnimCurve();
-	if ( useCurve && ( TB.backlerp || TB.blendMode ) )
+	if ( useCurve )
 	{
-		G2_CurveBone(TB, BC.header, child, currentBone);
+		G2_CurveBone(BC.header, child, TB.beforeFrame, TB.currentFrame, TB.newFrame, TB.afterFrame,
+			TB.backlerp, currentBone);
 	}
 	else if ( !TB.backlerp )
   	{
@@ -1841,7 +1853,17 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 
 	// are we blending with another frame of anim?
 	// blend in the other frame if we need to
-	if ( TB.blendMode && !useCurve )
+	if ( TB.blendMode && useCurve )
+	{
+		const int oldFrame = Q_min((int)TB.blendFrame, BC.header->numFrames - 1);
+		mdxaBone_t oldBone;
+		G2_CurveBone(BC.header, child, TB.blendBeforeFrame, oldFrame, TB.blendOldFrame, TB.blendAfterFrame,
+			TB.blendFrame - (int)TB.blendFrame, oldBone);
+		// A straight mix on purpose. Two clips can be half a turn apart, and blending
+		// by angle would then flip from one way round to the other.
+		Mat3x4_Lerp(&currentBone, &currentBone, &oldBone, TB.blendLerp);
+	}
+	else if ( TB.blendMode )
 	{
 		mdxaBone_t blendFrameBone;
 		mdxaBone_t blendOldFrameBone;
