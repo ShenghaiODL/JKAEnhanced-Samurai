@@ -238,6 +238,7 @@ cvar_t	*r_noPrecacheGLA;
 
 cvar_t	*r_noServerGhoul2; // In SP renderer CVAR is actually r_noghoul2!
 cvar_t	*r_Ghoul2AnimSmooth=0;
+cvar_t	*r_g2AnimCurve=0;
 cvar_t	*r_Ghoul2UnSqashAfterSmooth=0;
 //cvar_t	*r_Ghoul2UnSqash;
 //cvar_t	*r_Ghoul2TimeBase=0; from single player
@@ -1719,6 +1720,7 @@ void R_Register( void )
 #endif
 	r_noServerGhoul2					= ri_Cvar_Get_NoComm( "r_noghoul2",				"0",							CVAR_CHEAT, "" );
 	r_Ghoul2AnimSmooth					= ri_Cvar_Get_NoComm( "r_ghoul2animsmooth",			"0.3",						CVAR_TEMP, "" );
+	r_g2AnimCurve						= ri_Cvar_Get_NoComm( "r_g2AnimCurve",				"1",						CVAR_TEMP, "Smooth curve between animation poses, 0 = old look" );
 	r_Ghoul2UnSqashAfterSmooth			= ri_Cvar_Get_NoComm( "r_ghoul2unsqashaftersmooth",	"1",						CVAR_TEMP, "" );
 	broadsword							= ri_Cvar_Get_NoComm( "broadsword",					"0",						CVAR_ARCHIVE, "" );
 	broadsword_kickbones				= ri_Cvar_Get_NoComm( "broadsword_kickbones",			"1",					CVAR_TEMP, "" );

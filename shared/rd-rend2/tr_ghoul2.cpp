@@ -3,6 +3,7 @@
 #include "qcommon/matcomp.h"
 #include "qcommon/qcommon.h"
 #include "ghoul2/G2.h"
+#include "g2_anim_curve.h"
 #ifndef REND2_SP
 #include "ghoul2/g2_local.h"
 #endif // !REND2_SP
@@ -120,6 +121,16 @@ qboolean G2_SetupModelPointers(CGhoul2Info_v &ghoul2);
 
 extern cvar_t	*r_Ghoul2AnimSmooth;
 extern cvar_t	*r_Ghoul2UnSqashAfterSmooth;
+
+// Bones follow a curve through the stored poses. Off = straight lines, the old look.
+static bool G2_UseAnimCurve()
+{
+#ifdef REND2_SP
+	return r_g2AnimCurve->integer != 0;
+#else
+	return false;
+#endif
+}
 
 static const mdxaBone_t identityMatrix =
 {
@@ -317,6 +328,12 @@ struct SBoneCalc
 	int blendOldFrame;
 	bool blendMode;
 	float blendLerp;
+
+	// outer poses for the curve, -1 = not known
+	int beforeFrame;
+	int afterFrame;
+	int blendBeforeFrame;
+	int blendAfterFrame;
 };
 
 class CBoneCache;
@@ -348,6 +365,10 @@ class CBoneCache
 				bone.blendOldFrame = par.blendOldFrame;
 				bone.blendMode = par.blendMode;
 				bone.blendLerp = par.blendLerp;
+				bone.beforeFrame = par.beforeFrame;
+				bone.afterFrame = par.afterFrame;
+				bone.blendBeforeFrame = par.blendBeforeFrame;
+				bone.blendAfterFrame = par.blendAfterFrame;
 			}
 
 			G2_TransformBone(index, *this);
@@ -1560,6 +1581,66 @@ void G2_RagGetAnimMatrix(
 	matrix = bone.animFrameMatrix;
 }
 
+static void G2_ReadPose( const mdxaHeader_t *header, int frame, int boneIndex, g2AnimPose_t &out )
+{
+	const mdxaCompQuatBone_t *pool =
+		(const mdxaCompQuatBone_t *)((const byte *)header + header->ofsCompBonePool);
+	G2_PoseFromComp( pool[G2_GetBonePoolIndex( header, frame, boneIndex )].Comp, out );
+}
+
+// The pose between two stored ones. An outer pose that isn't known repeats its neighbour.
+static void G2_ReadCurvePose(
+	const mdxaHeader_t *header,
+	int boneIndex,
+	int before,
+	int cur,
+	int next,
+	int after,
+	float lerp,
+	g2AnimPose_t &out )
+{
+	if ( lerp <= 0.0f || cur == next )
+	{
+		G2_ReadPose( header, cur, boneIndex, out );
+		return;
+	}
+
+	if ( before < 0 || before >= header->numFrames )
+	{
+		before = cur;
+	}
+	if ( after < 0 || after >= header->numFrames )
+	{
+		after = next;
+	}
+
+	g2AnimPose_t poses[4];
+	G2_ReadPose( header, before, boneIndex, poses[0] );
+	G2_ReadPose( header, cur, boneIndex, poses[1] );
+	G2_ReadPose( header, next, boneIndex, poses[2] );
+	G2_ReadPose( header, after, boneIndex, poses[3] );
+	G2_PoseCurve( poses[0], poses[1], poses[2], poses[3], lerp, out );
+}
+
+// Works out one bone's animation on the curve, with any blend from the old clip
+static void G2_CurveBone( const SBoneCalc &TB, const mdxaHeader_t *header, int boneIndex, mdxaBone_t &out )
+{
+	g2AnimPose_t pose;
+	G2_ReadCurvePose( header, boneIndex, TB.beforeFrame, TB.currentFrame, TB.newFrame, TB.afterFrame,
+		TB.backlerp, pose );
+
+	if ( TB.blendMode )
+	{
+		const int oldFrame = Q_min( (int)TB.blendFrame, header->numFrames - 1 );
+		g2AnimPose_t oldPose;
+		G2_ReadCurvePose( header, boneIndex, TB.blendBeforeFrame, oldFrame, TB.blendOldFrame,
+			TB.blendAfterFrame, TB.blendFrame - (int)TB.blendFrame, oldPose );
+		G2_PoseBlend( oldPose, pose, TB.blendLerp, pose );
+	}
+
+	G2_PoseToMatrix( pose, out.matrix );
+}
+
 static void G2_TransformBone( int child, CBoneCache& BC )
 {
 	SBoneCalc &TB = BC.mBones[child];
@@ -1596,6 +1677,8 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 			{
 				TB.blendFrame = bone.blendFrame;
 				TB.blendOldFrame = bone.blendLerpFrame;
+				TB.blendBeforeFrame = -1;
+				TB.blendAfterFrame = -1;
 				TB.blendLerp = (blendTime / bone.blendTime);
 				TB.blendMode = true;
 			}
@@ -1622,6 +1705,15 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 				TB.currentFrame,
 				TB.newFrame,
 				TB.backlerp);
+			G2_CurveNeighbours(
+				TB.currentFrame,
+				TB.newFrame,
+				bone.startFrame,
+				bone.endFrame,
+				bone.animSpeed,
+				(boneFlags & BONE_ANIM_OVERRIDE_LOOP) != 0,
+				TB.beforeFrame,
+				TB.afterFrame);
 		}
 
 #if DEBUG_G2_TIMING
@@ -1729,7 +1821,12 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 
 	// lerp this bone - use the temp space on the ref entity to put the bone
 	// transforms into
-  	if ( !TB.backlerp )
+	const bool useCurve = G2_UseAnimCurve();
+	if ( useCurve && ( TB.backlerp || TB.blendMode ) )
+	{
+		G2_CurveBone(TB, BC.header, child, currentBone);
+	}
+	else if ( !TB.backlerp )
   	{
 		UnCompressBone(currentBone.matrix, child, BC.header, TB.currentFrame);
   	}
@@ -1744,7 +1841,7 @@ static void G2_TransformBone( int child, CBoneCache& BC )
 
 	// are we blending with another frame of anim?
 	// blend in the other frame if we need to
-	if ( TB.blendMode )
+	if ( TB.blendMode && !useCurve )
 	{
 		mdxaBone_t blendFrameBone;
 		mdxaBone_t blendOldFrameBone;
@@ -1993,7 +2090,9 @@ static void G2_TransformGhoulBones(
 
 		// master smoothing control
 		float val = r_Ghoul2AnimSmooth->value;
-		if (val > 0.0f && val < 1.0f)
+		// the curve is smooth already, so only ragdolls still need this
+		const bool wantSmoothing = !G2_UseAnimCurve() || (ghoul2.mFlags & GHOUL2_RAG_STARTED);
+		if (wantSmoothing && val > 0.0f && val < 1.0f)
 		{
 #ifndef REND2_SP
 			if (ghoul2.mFlags & GHOUL2_CRAZY_SMOOTH)
@@ -2068,6 +2167,10 @@ static void G2_TransformGhoulBones(
 	TB.blendOldFrame = 0;
 	TB.blendMode = false;
 	TB.blendLerp = 0;
+	TB.beforeFrame = -1;
+	TB.afterFrame = -1;
+	TB.blendBeforeFrame = -1;
+	TB.blendAfterFrame = -1;
 
 #ifdef G2_PERFORMANCE_ANALYSIS
 	G2Time_G2_TransformGhoulBones += G2PerformanceTimer_G2_TransformGhoulBones.End();
