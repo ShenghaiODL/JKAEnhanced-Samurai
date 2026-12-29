@@ -9,7 +9,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jkaskel as js  # noqa: E402
-from fix_windups import CLIPS, GRIP, SIDE, below, fold  # noqa: E402
+from fix_windups import CLIPS, GRIP, SIDE, SPEEDS, below, fold  # noqa: E402
 from gunpose import Hand  # noqa: E402
 
 old, new = (js.Skeleton(os.path.join(d, "_humanoid.gla")) for d in sys.argv[1:3])
@@ -32,7 +32,9 @@ i = old.index
 off = lambda s, a, b, n: np.linalg.norm(s.joint(a, n) - s.joint(b, n))
 check("old frames read the same", all(np.array_equal(old._pool[old.pool_index(f)], new._pool[new.pool_index(f)])
                                       for f in range(old.nframes)))
-check("only the repaired cfg lines changed", {k for k in cn if cn[k] != co.get(k)} == set(CLIPS) and cn.keys() == co.keys())
+check("only the repaired cfg lines changed", {k for k in cn if cn[k] != co.get(k)} == set(CLIPS) | set(SPEEDS) and cn.keys() == co.keys())
+for name, (was, now) in SPEEDS.items():
+    check(f"{name} plays at {now} fps", co[name][3] == was and cn[name] == co[name][:3] + (now,))
 arm = {s: [i[s + "humerus"]] + below(old, i[s + "humerus"]) for s in "lr"}
 for name in CLIPS:
     f0, f1, n = co[name][0], cn[name][0], co[name][1]

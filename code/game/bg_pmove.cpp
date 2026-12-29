@@ -10069,8 +10069,10 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		{//JKEnhanced saber rules: a transition between two swings that runs long (the behind-the-back
 		 //spins are 650-700 ms with the blade nowhere useful) is played faster, to fit the style's
 		 //transitionMax (saberanims.cfg; most styles g_saberTransitionCap, Dual 500).
-		 //A long wind-up (Strong: up to 860 ms) the same, to fit the style's windupMax (saberanims.cfg)
+		 //A long wind-up (Strong: up to 860 ms) the same, to fit the style's windupMax (saberanims.cfg).
+		 //Never more than g_saberSpeedupMax times faster, so a long one still takes longer than a short one
 			extern float	pm_saberAnimBoost;
+			extern cvar_t	*g_saberSpeedupMax;
 			extern int		PM_AnimLength( int index, animNumber_t anim );
 			extern qboolean ValidAnimFileIndex( int index );
 			const qboolean transition = (qboolean)( WP_SaberRules() && PM_SaberInTransition( newMove ) );
@@ -10082,11 +10084,15 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 				if ( len > capMs * 11 / 10 )//(not for a few ms over)
 				{
 					pm_saberAnimBoost = (float)len / (float)capMs;
+					if ( g_saberSpeedupMax->value >= 1.0f && pm_saberAnimBoost > g_saberSpeedupMax->value )
+					{
+						pm_saberAnimBoost = g_saberSpeedupMax->value;
+					}
 					extern cvar_t *g_debugBlock;
 					if ( g_debugBlock && g_debugBlock->integer && pm->ps->clientNum == 0 )
 					{
 						Com_Printf( "%s %s (%s): %d ms played in %d\n", transition ? "SPIN" : "WINDUP",
-							saberMoveData[newMove].name, animTable[anim].name, len, capMs );
+							saberMoveData[newMove].name, animTable[anim].name, len, (int)( len / pm_saberAnimBoost ) );
 					}
 				}
 			}

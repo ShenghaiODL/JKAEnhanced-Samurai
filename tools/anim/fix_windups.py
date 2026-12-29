@@ -1,4 +1,4 @@
-"""Repair five stock red (Strong) wind-ups.
+"""Repair five stock red (Strong) wind-ups and even out three red swing speeds.
 
   python fix_windups.py <folder with the _humanoid files> <new output folder>
 
@@ -8,6 +8,9 @@ starts. This turns it back.
 The shoulder, elbow, forearm, hand and blade stay exactly where they were.
 In BOTH_S3_S1_TL the left hand also stays with the hilt. At the widest point the arm is
 too short to hold it, so there the shoulder leans in and the hand trails a little.
+
+SPEEDS: the strikes from the right and the top right were a third faster than the other
+red ones. Only their frames per second change.
 
 Start from the file with our gun clips in it, before any repair. New frames go at the end and
 animation.cfg points at them, so no existing frame changes.
@@ -26,6 +29,7 @@ from jkaskel import axis_rot, clean_rot, glamerge, rigid, unit  # noqa: E402
 CLIPS = {"BOTH_S3_S1_TL": (12689, 23), "BOTH_S3_S1__L": (12772, 26), "BOTH_S3_S1_BL": (12649, 22),
          "BOTH_S3_S1__R": (12798, 23), "BOTH_S3_S1_BR": (12671, 18)}
 SIDE = {"BOTH_S3_S1_TL": "r", "BOTH_S3_S1__L": "r", "BOTH_S3_S1_BL": "r", "BOTH_S3_S1__R": "l", "BOTH_S3_S1_BR": "l"}
+SPEEDS = {"BOTH_A3__R__L": (30, 23), "BOTH_A3_TR_BL": (30, 24), "BOTH_T3_BL_TR": (30, 25)}   # stock fps, ours
 SHOULDER_MAX = 18.0         # extra collarbone turn, degrees (keeps it inside what stock saber clips use)
 GRIP = "BOTH_S3_S1_TL"      # the one that lets go of the hilt
 # Which way the elbow normally folds, and how much of that the helper bone takes.
@@ -171,6 +175,10 @@ def build(src, dst):
         if n != 1:
             raise SystemExit(f"{name}: expected one line, found {n}")
         at += len(worlds)
+    for name, (stock, fps) in SPEEDS.items():
+        text, n = re.subn(rf"(?m)^({name}[ \t]+\d+[ \t]+\d+[ \t]+-?\d+[ \t]+){stock}(?=[ \t]*\r?$)", rf"\g<1>{fps}", text)
+        if n != 1:
+            raise SystemExit(f"{name}: expected one line at {stock} fps, found {n}")
     raw = glamerge._RawGla.__new__(glamerge._RawGla)
     raw.data, raw.h = sk.data, glamerge._header(sk.data)
     raw.npool = (sk.ofs_end - sk.ofs_pool) // 14
