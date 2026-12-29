@@ -2563,6 +2563,10 @@ static int s_swingId[MAX_GENTITIES];
 static int s_swingLastMove[MAX_GENTITIES];
 static int s_swingLastTimer[MAX_GENTITIES];
 static int s_strikeTime[MAX_GENTITIES];//last time each fighter was in a strike
+//the last swing that cut each fighter: who swung (entity number + 1) and their swing id. Not saved.
+static int s_cutBy[MAX_GENTITIES];
+static int s_cutSwing[MAX_GENTITIES];
+extern cvar_t *g_debugParry;
 //the side the swing on its way comes at (WP_SaberSwingFlank), and since when: a wind-up or turn
 //toward a new side starts a new one. 0 = not swinging. For an NPC guard's side memory.
 static int s_flankNow[MAX_GENTITIES];
@@ -2909,6 +2913,7 @@ static struct
 	int			cost;		//Force the stop took
 	qboolean	upgraded;
 	qboolean	collapsed;	//the stop emptied the guard: too late to upgrade
+	qboolean	hadCut;		//the swing had already cut you: a plain stop only
 	vec3_t		point, normal;
 } s_lateStop;
 
@@ -3129,9 +3134,16 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 		WP_SaberParry( defender, attacker, saberNum, bladeNum );
 		return deflected;
 	}
-	qboolean		perfect = (qboolean)( WP_InPerfectParryWindowVs( defender, attacker, qfalse ) );
+	//a swing that already cut them can still be stopped, but it's no perfect parry any more
+	const qboolean	hadCut = (qboolean)( s_cutBy[d] == attacker->s.number + 1 && s_cutSwing[d] == s_swingId[attacker->s.number] );
+	qboolean		perfect = (qboolean)( !hadCut && WP_InPerfectParryWindowVs( defender, attacker, qfalse ) );
+	if ( hadCut && g_debugParry && g_debugParry->integer )
+	{
+		gi.Printf( "parry: %s stopped a swing that had already cut them: plain block\n",
+			defender->NPC_type ? defender->NPC_type : "player" );
+	}
 
-	if ( !perfect && defender->NPC && defender->enemy == attacker && WP_NPCPerfectParry( defender ) )
+	if ( !hadCut && !perfect && defender->NPC && defender->enemy == attacker && WP_NPCPerfectParry( defender ) )
 	{//a master read the swing: a repeated side or a telegraphed heavy
 		perfect = qtrue;
 		if ( d_saberCombat->integer )
@@ -3214,6 +3226,7 @@ static qboolean WP_SaberGuardStop( gentity_t *attacker, gentity_t *defender, int
 		s_lateStop.cost = Q_max( 0, forceBefore - dps->forcePower );
 		s_lateStop.upgraded = qfalse;
 		s_lateStop.collapsed = (qboolean)( dps->forcePower <= 0 );
+		s_lateStop.hadCut = hadCut;
 		VectorCopy( saberHitLocation, s_lateStop.point );
 		VectorCopy( saberHitNormal, s_lateStop.normal );
 	}
@@ -3779,6 +3792,8 @@ static saberCut_t WP_SaberCutResolve( gentity_t *attacker, gentity_t *victim, fl
 	}
 	s_level[v] = cut;
 	s_dealt[v] += take;
+	s_cutBy[v] = attacker->s.number + 1;
+	s_cutSwing[v] = id;
 	*damage = take;
 	return cut;
 }
@@ -7880,7 +7895,7 @@ void WP_PerfectParryThink( gentity_t *player )
 		s_seenBolt = (qboolean)( level.time - ps->lastNearbyMissileTime < 300 );
 		gentity_t *by = ( s_lateStop.attacker > 0 ) ? &g_entities[s_lateStop.attacker - 1] : NULL;
 		const int late = level.time - s_lateStop.time;
-		if ( by && by->client && by->health > 0 && !s_lateStop.upgraded && !s_lateStop.collapsed && late >= 0 && late <= g_perfectParryLate->integer )
+		if ( by && by->client && by->health > 0 && !s_lateStop.upgraded && !s_lateStop.collapsed && !s_lateStop.hadCut && late >= 0 && late <= g_perfectParryLate->integer )
 		{//he was stopped a moment ago and you tapped just after: perfect after all
 			s_lateStop.upgraded = qtrue;
 			if ( say )
