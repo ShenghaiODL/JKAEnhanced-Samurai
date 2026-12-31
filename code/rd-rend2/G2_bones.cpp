@@ -927,8 +927,14 @@ qboolean G2_Get_Bone_Anim_Index(boneInfo_v& blist, const int index, const int cu
 			float lerp;
 			G2_TimingModel(blist[index],currentTime,numFrames,lcurrentFrame,newFrame,lerp);
 
-			// a backwards clip counts down
-			if (currentFrame) *currentFrame = float(lcurrentFrame) + (blist[index].animSpeed < 0.0f ? -lerp : lerp);
+			if (currentFrame)
+			{
+				*currentFrame = float(lcurrentFrame) + lerp;
+				if (blist[index].animSpeed < 0.0f)
+				{// counts down, and stays inside the clip while a loop wraps round
+					*currentFrame = Q_max(float(lcurrentFrame) - lerp, float(Q_min(blist[index].startFrame, blist[index].endFrame + 1)));
+				}
+			}
 			if (startFrame) *startFrame = blist[index].startFrame;
 			if (endFrame) *endFrame = blist[index].endFrame;
 			if (flags) *flags = blist[index].flags;
