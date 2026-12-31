@@ -1256,7 +1256,7 @@ void G2_TimingModel(
 						lerp = endFrame + 1 - newLerpFrame;
 
 						// frames are easy to calculate
-						currentFrame = endFrame;
+						currentFrame = endFrame + 1;	// the clip's own last pose
 						newFrame = bone.startFrame;
 					}
 					else

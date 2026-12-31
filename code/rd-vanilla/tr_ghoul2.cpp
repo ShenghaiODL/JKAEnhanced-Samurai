@@ -999,7 +999,7 @@ void G2_TimingModel(boneInfo_t &bone,int currentTime,int numFramesInFile,int &cu
 						// delta is the fraction between this frame and the next, since the new anim is always at a .0f;
 						lerp = float(endFrame+1)-newFrame_g;
 						// frames are easy to calculate
-						currentFrame = endFrame;
+						currentFrame = endFrame + 1;	// the clip's own last pose
 						assert(currentFrame>=0&&currentFrame<numFramesInFile);
 						newFrame = bone.startFrame;
 						assert(newFrame>=0&&newFrame<numFramesInFile);

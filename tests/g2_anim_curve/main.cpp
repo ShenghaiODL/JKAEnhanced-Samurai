@@ -217,15 +217,15 @@ static void TestNeighbours()
 	Neighbours( __LINE__, 10, 11, 10, 20, 1.0f, true, 19, 12 );
 	Neighbours( __LINE__, 19, 10, 10, 20, 1.0f, true, 18, 11 );
 	Neighbours( __LINE__, 18, 19, 10, 20, 1.0f, true, 17, 10 );
-	// Backwards, poses 19 down to 10. The game starts these one past the last pose.
-	Neighbours( __LINE__, 15, 14, 20, 10, -1.0f, false, 16, 13 );
-	Neighbours( __LINE__, 20, 19, 20, 10, -1.0f, false, 20, 19 );
-	Neighbours( __LINE__, 19, 18, 20, 10, -1.0f, false, 19, 17 );
-	Neighbours( __LINE__, 12, 11, 20, 10, -1.0f, false, 13, 11 );
-	Neighbours( __LINE__, 12, 11, 20, 10, -1.0f, true, 13, 19 );
-	Neighbours( __LINE__, 19, 18, 20, 10, -1.0f, true, 11, 17 );
-	Neighbours( __LINE__, 10, 20, 20, 10, -1.0f, true, 10, 20 );
-	Neighbours( __LINE__, 11, 10, 11, 10, -1.0f, false, 11, 10 );
+	// Backwards, poses 19 down to 10: starts at 19, the end number is one past (9).
+	Neighbours( __LINE__, 15, 14, 19, 9, -1.0f, false, 16, 13 );
+	Neighbours( __LINE__, 19, 18, 19, 9, -1.0f, false, 19, 17 );
+	Neighbours( __LINE__, 11, 10, 19, 9, -1.0f, false, 12, 10 );
+	Neighbours( __LINE__, 11, 10, 19, 9, -1.0f, true, 12, 19 );
+	Neighbours( __LINE__, 19, 18, 19, 9, -1.0f, true, 10, 17 );
+	Neighbours( __LINE__, 10, 19, 19, 9, -1.0f, true, 11, 18 );
+	// the next clip's pose is never used
+	Neighbours( __LINE__, 20, 19, 19, 9, -1.0f, false, 20, 19 );
 	// very short clips
 	Neighbours( __LINE__, 10, 10, 10, 11, 1.0f, false, 10, 10 );
 	Neighbours( __LINE__, 10, 11, 10, 12, 1.0f, false, 10, 11 );
