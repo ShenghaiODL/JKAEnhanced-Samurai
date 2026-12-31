@@ -7490,12 +7490,13 @@ static int Jedi_StepClearOf( const gentity_t *ally )
 	return side;
 }
 
-//the step they wanted is blocked: try the ways next to it. Going forward, only round an ally.
+//the step they wanted is blocked: try the ways next to it. Going forward, round an ally or a wall,
+//not the enemy or a drop.
 static qboolean Jedi_StepAround( int fwd, int right, int blockedBy )
 {
 	const int n = NPC->s.number;
-	const qboolean ally = Jedi_IsAlly( blockedBy );
-	if ( s_allyInWay[n] != level.time && !( fwd < 0 ) && !( fwd > 0 && ally ) )
+	const qboolean goRound = (qboolean)( Jedi_IsAlly( blockedBy ) || ( blockedBy >= 0 && !g_entities[blockedBy].client ) );
+	if ( s_allyInWay[n] != level.time && !( fwd < 0 ) && !( fwd > 0 && goRound ) )
 	{//(a plain side-step just stops)
 		return qfalse;
 	}
