@@ -251,6 +251,11 @@ static qboolean LeadIsFree( const gentity_t *npc )
 	{
 		return qtrue;
 	}
+	if ( WP_SaberRules() && !Jedi_ChargeStage( l ) )
+	{//the lead is far off and I'm clearly nearer: mine now (a charging lead is on its way in)
+		const float leadDist = Distance( l->currentOrigin, npc->enemy->currentOrigin );
+		return (qboolean)( leadDist > 260.0f && Distance( npc->currentOrigin, npc->enemy->currentOrigin ) < leadDist - 100.0f );
+	}
 	return qfalse;
 }
 

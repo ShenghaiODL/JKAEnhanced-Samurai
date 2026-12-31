@@ -2129,38 +2129,56 @@ static void Jedi_CombatDistance( int enemy_dist )
 	}
 }
 
-//JKEnhanced: an ally (not the enemy) standing where this NPC's swing would go: within blade reach,
-//in front. Their blades passing through each other read as a brawl (and used to wound).
-static qboolean Jedi_AllyInSwingArc( void )
+//JKEnhanced: is ally between npc and its enemy: in blade reach, nearer than the enemy, within 35 degrees of the line to them?
+static qboolean Jedi_AllyInWedge( const gentity_t *npc, const gentity_t *ally )
 {
+	const float	reach = npc->client->ps.SaberLengthMax() + npc->maxs[0] * 1.5f + 24.0f;
+	vec3_t		toEnemy, toAlly;
+	VectorSubtract( npc->enemy->currentOrigin, npc->currentOrigin, toEnemy );
+	VectorSubtract( ally->currentOrigin, npc->currentOrigin, toAlly );
+	if ( fabs( toAlly[2] ) > 64.0f )
+	{//a floor up or down
+		return qfalse;
+	}
+	toEnemy[2] = toAlly[2] = 0;
+	const float	enemyDist = VectorNormalize( toEnemy );
+	const float	allyDist = VectorNormalize( toAlly );
+	return (qboolean)( allyDist <= reach && allyDist < enemyDist && DotProduct( toEnemy, toAlly ) >= 0.82f );//(cos 35)
+}
+
+//JKEnhanced: the ally this NPC's swing would go through, or NULL. If two block each other, the lead swings.
+static gentity_t *Jedi_AllyInSwingArc( void )
+{
+	if ( !NPC->enemy )
+	{
+		return NULL;
+	}
 	const float	reach = NPC->client->ps.SaberLengthMax() + NPC->maxs[0] * 1.5f + 24.0f;
 	gentity_t	*list[64];
-	vec3_t		mins, maxs, angles;
+	vec3_t		mins, maxs;
 	for ( int k = 0; k < 3; k++ )
 	{
 		mins[k] = NPC->currentOrigin[k] - reach;
 		maxs[k] = NPC->currentOrigin[k] + reach;
 	}
-	VectorSet( angles, 0, NPC->client->ps.viewangles[YAW], 0 );
+	const gentity_t *lead = AI_JediPressLead( NPC->enemy );
 	const int n = gi.EntitiesInBox( mins, maxs, list, 64 );
 	for ( int k = 0; k < n; k++ )
 	{
 		gentity_t *e = list[k];
 		if ( e == NPC || e == NPC->enemy || !e->client || e->health <= 0
-			|| e->client->playerTeam != NPC->client->playerTeam )
+			|| e->client->playerTeam != NPC->client->playerTeam || !Jedi_AllyInWedge( NPC, e ) )
 		{
 			continue;
 		}
-		if ( DistanceSquared( e->currentOrigin, NPC->currentOrigin ) > reach * reach )
-		{
+		if ( e->NPC && e->enemy && e->client->ps.weapon == WP_SABER && Jedi_AllyInWedge( e, NPC )
+			&& ( lead == NPC || ( lead != e && NPC->s.number < e->s.number ) ) )
+		{//they'd hold for me: only one of us waits
 			continue;
 		}
-		if ( InFront( e->currentOrigin, NPC->currentOrigin, angles, 0.0f ) )
-		{
-			return qtrue;
-		}
+		return e;
 	}
-	return qfalse;
+	return NULL;
 }
 
 static qboolean Jedi_Strafe( int strafeTimeMin, int strafeTimeMax, int nextStrafeTimeMin, int nextStrafeTimeMax, qboolean walking )
@@ -7169,14 +7187,24 @@ static void Jedi_TacticMove( int tactic, float enemy_dist )
 			gentity_t *lead = AI_JediPressLead( NPC->enemy );
 			if ( lead && lead != NPC )
 			{
+				static qboolean s_walkUp[MAX_GENTITIES];
+				const int n = NPC->s.number;
 				const int dir = AI_EngageFlankDir( NPC, lead );
+				s_walkUp[n] = (qboolean)( enemy_dist > ( s_walkUp[n] ? 100.0f : 140.0f ) );
+				if ( s_walkUp[n] )
+				{//too far off: come closer first. The side-step and hold timers would cancel the walk
+					static const char *const timers[] = { "strafeLeft", "strafeRight", "moveback", "moveforward", "movenone",
+						"moveleft", "moveright", "movecenter" };
+					for ( int k = 0; k < (int)ARRAY_LEN( timers ); k++ )
+					{
+						TIMER_Set( NPC, timers[k], -level.time );
+					}
+					Jedi_Advance();
+					break;
+				}
 				if ( enemy_dist < 24 )
 				{
 					Jedi_Retreat();
-				}
-				else if ( enemy_dist > 120 )
-				{
-					Jedi_Advance();
 				}
 				if ( dir )
 				{
@@ -7427,6 +7455,41 @@ static void Jedi_AroundUse( int n, int side )
 	s_aroundTime[n] = level.time;
 }
 
+//the side the ally isn't on, facing the enemy: -1 left, 1 right
+static int Jedi_SideAwayFrom( const gentity_t *ally )
+{
+	vec3_t toEnemy, toAlly;
+	VectorSubtract( NPC->enemy->currentOrigin, NPC->currentOrigin, toEnemy );
+	VectorSubtract( ally->currentOrigin, NPC->currentOrigin, toAlly );
+	return toEnemy[0] * toAlly[1] - toEnemy[1] * toAlly[0] > 0.0f ? 1 : -1;//(> 0: the ally is on the left)
+}
+
+//holding a swing for this ally: walk sideways, keeping to one side. Returns the side, 0 = no room.
+//Runs after all other movement, or the distance rules would cancel it.
+static int Jedi_StepClearOf( const gentity_t *ally )
+{
+	const int	n = NPC->s.number;
+	if ( NPC_Jumping() || NPC->client->ps.groundEntityNum == ENTITYNUM_NONE )
+	{
+		return 0;
+	}
+	int			side = Jedi_AroundFresh( n ) ? s_aroundSide[n] : Jedi_SideAwayFrom( ally );
+	if ( !NPC_MoveDirClear( 0, side * 127, qfalse ) )
+	{
+		side = -side;
+		if ( !NPC_MoveDirClear( 0, side * 127, qfalse ) )
+		{
+			return 0;
+		}
+	}
+	Jedi_AroundUse( n, side );
+	ucmd.forwardmove = 0;
+	ucmd.rightmove = side * 127;
+	ucmd.buttons |= BUTTON_WALKING;
+	VectorClear( NPC->client->ps.moveDir );
+	return side;
+}
+
 //the step they wanted is blocked: try the ways next to it. Going forward, only round an ally.
 static qboolean Jedi_StepAround( int fwd, int right, int blockedBy )
 {
@@ -7532,12 +7595,8 @@ static qboolean Jedi_KeepsDistanceRules( vec3_t enemyDest, float enemy_dist, int
 	const gentity_t *ally = &g_entities[hit];
 	s_allyInWay[n] = level.time;
 	if ( !Jedi_AroundFresh( n ) )
-	{//pass on the side the ally isn't on
-		vec3_t toEnemy, toAlly;
-		VectorSubtract( NPC->enemy->currentOrigin, NPC->currentOrigin, toEnemy );
-		VectorSubtract( ally->currentOrigin, NPC->currentOrigin, toAlly );
-		const float left = toEnemy[0] * toAlly[1] - toEnemy[1] * toAlly[0];//(> 0: the ally is on the left)
-		Jedi_AroundUse( n, left > 0.0f ? 1 : -1 );
+	{
+		Jedi_AroundUse( n, Jedi_SideAwayFrom( ally ) );
 	}
 	if ( d_aiLog && d_aiLog->integer && ( d_aiLog->integer < 0 || d_aiLog->integer == n ) && TIMER_Done( NPC, "jediAroundLog" ) )
 	{
@@ -9169,17 +9228,16 @@ static void Jedi_Attack( void )
 		{//just make sure they don't pull their saber to them if they're being blocked
 			ucmd.buttons &= ~BUTTON_ATTACK;
 		}
-		if ( (ucmd.buttons&BUTTON_ATTACK) && NPC->s.weapon == WP_SABER && Jedi_AllyInSwingArc() )
-		{//JKEnhanced: an ally is where this swing would go - hold it and step aside
+		gentity_t *inWay = ( (ucmd.buttons&BUTTON_ATTACK) && NPC->s.weapon == WP_SABER ) ? Jedi_AllyInSwingArc() : NULL;
+		if ( inWay )
+		{//JKEnhanced: an ally is where this swing would go - hold it and step to an open side
 			ucmd.buttons &= ~BUTTON_ATTACK;
-			if ( TIMER_Done( NPC, "strafeLeft" ) && TIMER_Done( NPC, "strafeRight" ) )
-			{
-				Jedi_Strafe( 400, 800, 400, 800, qtrue );
-			}
+			const int side = Jedi_StepClearOf( inWay );
 			if ( TIMER_Done( NPC, "jediAllyArcLog" ) )
 			{
 				TIMER_Set( NPC, "jediAllyArcLog", 2000 );
-				AI_JediForceLog( NPC, "holds a swing - an ally is in the way" );
+				AI_JediForceLog( NPC, va( "holds a swing - %s (%d) is in the way, %s", inWay->NPC_type ? inWay->NPC_type : "an ally", inWay->s.number,
+					side ? ( side > 0 ? "steps right" : "steps left" ) : "no room to step aside" ) );
 			}
 		}
 		JM_Mark( JM_ALLYARC );
