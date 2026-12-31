@@ -4808,9 +4808,10 @@ void PM_SetAnimFinal(int *torsoAnim,int *legsAnim,
 		}
 	#endif
 
-		int temp	= animEnd;
-		animEnd		= animStart;
-		animStart	= temp;
+		// From the clip's own last pose down to its first. The end is one past, like a forward clip's.
+		// (The renderer doesn't take an end below 1.)
+		animStart	= curAnim.firstFrame + curAnim.numFrames - 1;
+		animEnd		= Q_max( 1, curAnim.firstFrame - 1 );
 		blendTime	= 0;
 	}
 

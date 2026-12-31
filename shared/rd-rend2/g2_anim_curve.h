@@ -130,8 +130,7 @@ static inline void G2_CurveNeighbours(
 	int &after )
 {
 	const bool backwards = animSpeed < 0.0f;
-	// the game starts a backwards clip one past its last pose
-	const int first = backwards ? startFrame - 1 : startFrame;
+	const int first = startFrame;
 	const int last = backwards ? endFrame + 1 : endFrame - 1;
 	const int step = backwards ? -1 : 1;
 	const int low = backwards ? last : first;

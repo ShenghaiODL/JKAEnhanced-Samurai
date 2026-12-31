@@ -673,8 +673,9 @@ qboolean G2_Set_Bone_Anim_Index(
 			{
 				if (animSpeed<0.0f)
 				{
-					blist[index].blendFrame = floor(currentFrame);
-					blist[index].blendLerpFrame = floor(currentFrame);
+					// rounded up: rounding down could leave a looping clip
+					blist[index].blendFrame = ceil(currentFrame);
+					blist[index].blendLerpFrame = ceil(currentFrame);
 					blist[index].blendBeforeFrame = blist[index].blendAfterFrame = -1;
 				}
 				else
@@ -926,7 +927,8 @@ qboolean G2_Get_Bone_Anim_Index(boneInfo_v& blist, const int index, const int cu
 			float lerp;
 			G2_TimingModel(blist[index],currentTime,numFrames,lcurrentFrame,newFrame,lerp);
 
-			if (currentFrame) *currentFrame =float(lcurrentFrame)+lerp;
+			// a backwards clip counts down
+			if (currentFrame) *currentFrame = float(lcurrentFrame) + (blist[index].animSpeed < 0.0f ? -lerp : lerp);
 			if (startFrame) *startFrame = blist[index].startFrame;
 			if (endFrame) *endFrame = blist[index].endFrame;
 			if (flags) *flags = blist[index].flags;
