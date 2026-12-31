@@ -7170,6 +7170,44 @@ static void Jedi_TacticAggression( int tactic )
 	NPCInfo->stats.aggression = agg;
 }
 
+//waiting their turn: the side to circle to (-1 left, 1 right, 0 = there already). If that side is blocked,
+//go the other way until past the lead or blocked there too.
+static int Jedi_CircleDir( int want )
+{
+	static int	s_blocked[MAX_GENTITIES];	//the side given up, 0 = none
+	static int	s_used[MAX_GENTITIES];
+	const int	n = NPC->s.number;
+	if ( want != s_blocked[n] || level.time < s_used[n] || level.time - s_used[n] > 1000 )
+	{
+		s_blocked[n] = 0;
+	}
+	s_used[n] = level.time;
+	if ( !want )
+	{
+		return 0;
+	}
+	if ( s_blocked[n] )
+	{
+		if ( NPC_MoveDirClear( 0, -want * 127, qfalse ) )
+		{
+			return -want;
+		}
+		s_blocked[n] = 0;
+		return want;
+	}
+	if ( !NPC_MoveDirClear( 0, want * 127, qfalse ) && NPC_MoveDirClear( 0, -want * 127, qfalse ) )
+	{
+		s_blocked[n] = want;
+		if ( TIMER_Done( NPC, "jediCircleLog" ) )
+		{
+			TIMER_Set( NPC, "jediCircleLog", 1000 );
+			AI_JediForceLog( NPC, va( "waits its turn - %s is blocked, circles %s", want > 0 ? "right" : "left", want > 0 ? "left" : "right" ) );
+		}
+		return -want;
+	}
+	return want;
+}
+
 // movement and one-shot actions; runs after Jedi_CombatDistance so it can override the spacing
 static void Jedi_TacticMove( int tactic, float enemy_dist )
 {
@@ -7189,7 +7227,7 @@ static void Jedi_TacticMove( int tactic, float enemy_dist )
 			{
 				static qboolean s_walkUp[MAX_GENTITIES];
 				const int n = NPC->s.number;
-				const int dir = AI_EngageFlankDir( NPC, lead );
+				const int dir = Jedi_CircleDir( AI_EngageFlankDir( NPC, lead ) );
 				s_walkUp[n] = (qboolean)( enemy_dist > ( s_walkUp[n] ? 100.0f : 140.0f ) );
 				if ( s_walkUp[n] )
 				{//too far off: come closer first. The side-step and hold timers would cancel the walk
